@@ -193,7 +193,7 @@
     const k = e.key, big = e.shiftKey;
     const move = big ? 0.01 : 0.002;
     let note = "";
-    if (k === "Escape") { if (!$("help").hidden) { $("help").hidden = true; document.body.classList.remove("show-cursor"); } else location.href = "/"; return; }
+    if (k === "Escape") { if (!$("help").hidden) { $("help").hidden = true; document.body.classList.remove("show-cursor"); } else location.href = "/lesson"; return; }
     else if (k === "ArrowLeft") cfg.dx -= move;
     else if (k === "ArrowRight") cfg.dx += move;
     else if (k === "ArrowUp") cfg.dy -= move;

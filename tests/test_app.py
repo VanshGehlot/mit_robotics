@@ -1841,6 +1841,45 @@ class RecordingTests(unittest.TestCase):
         self.assertFalse((srv.media / "recordings" / rid).exists())
         self.assertEqual(self.put(srv, f"/api/rec/{rid}", {"title": "x"})[0], 404)
 
+    def test_accounts_trainer_creates_and_trainee_attends(self):
+        srv = self.start()
+        status, home, _ = srv.get("/")
+        self.assertEqual(status, 200)
+        self.assertIn(b"I am", home)
+        self.assertIn(b"/onboard", home)
+        status, lesson, _ = srv.get("/lesson")
+        self.assertEqual(status, 200)
+        self.assertIn(b"Teach people", lesson)
+
+        st, trainer = srv.post("/api/accounts", {"name": "  Nok  ", "role": "trainer"})
+        self.assertEqual(st, 200, trainer)
+        self.assertEqual(trainer["name"], "Nok")
+        st, trainee = srv.post("/api/accounts", {"name": "Mai", "role": "trainee"})
+        self.assertEqual(st, 200, trainee)
+        st, denied = srv.post("/api/sessions", {"title": "Try", "trainer_id": trainee["id"]})
+        self.assertEqual(st, 403, denied)
+
+        st, session = srv.post("/api/sessions", {
+            "title": "Opening a bottle", "trainer_id": trainer["id"], "recording_id": "original"})
+        self.assertEqual(st, 200, session)
+        self.assertEqual(session["trainer_name"], "Nok")
+        self.assertEqual(session["attendees"], [])
+
+        st, attended = srv.post("/api/sessions/attend", {"session_id": session["id"], "trainee_id": trainee["id"]})
+        self.assertEqual(st, 200, attended)
+        self.assertEqual([p["name"] for p in attended["attendees"]], ["Mai"])
+        st, again = srv.post("/api/sessions/attend", {"session_id": session["id"], "trainee_id": trainee["id"]})
+        self.assertEqual(st, 200, again)
+        self.assertEqual(len(again["attendees"]), 1)
+
+        st, removed = srv.post("/api/sessions/delete", {"id": session["id"], "trainer_id": trainee["id"]})
+        self.assertEqual(st, 403, removed)
+        st, removed = srv.post("/api/sessions/delete", {"id": session["id"], "trainer_id": trainer["id"]})
+        self.assertEqual(st, 200, removed)
+        overview = json.loads(srv.get("/api/accounts")[1])
+        self.assertEqual(overview["sessions"], [])
+        self.assertEqual({a["name"] for a in overview["accounts"]}, {"Nok", "Mai"})
+
     def test_onboard_and_lab_pages_route(self):
         srv = self.start()
         for path in ("/onboard", "/lab"):

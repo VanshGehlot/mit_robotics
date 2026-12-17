@@ -234,7 +234,7 @@
     if (e.key !== "Escape") return;
     const t = e.target;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) { t.blur(); return; }
-    location.href = "/";
+    location.href = "/lesson";
   });
 
   renderForm();

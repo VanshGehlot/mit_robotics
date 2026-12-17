@@ -158,7 +158,7 @@ async function main() {
     writeFileSync(join(SHOTS, name), Buffer.from(r.data, "base64"));
   };
 
-  await send("Page.navigate", { url: `${base}/` });
+  await send("Page.navigate", { url: `${base}/lesson` });
   check("app loads", await waitFor(`document.readyState === 'complete' && !!document.querySelector('#rail button.on')`, 15000));
   await key("3");
   await waitFor(`document.querySelector('#rail button.on')?.dataset.screen === '3'`);

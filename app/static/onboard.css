@@ -35,8 +35,9 @@ button:disabled { cursor: default; }
 .pill.ghost { background: var(--card); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-2); }
 .pill kbd { font: inherit; font-size: 12px; font-weight: 500; color: var(--muted); }
 
-/* layout: recordings | the step | passport */
-.wrap { display: grid; grid-template-columns: 300px minmax(0, 1fr) 380px; gap: 24px; padding: 22px 28px 0; align-items: start; max-width: 2000px; margin: 0 auto; }
+/* layout: the step, full width */
+.wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; width: 100%; max-width: none; padding: 22px 28px 0; align-items: start; }
+.detail { width: 100%; min-width: 0; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
 h2 { font-size: 24px; font-weight: 600; }
 h3 { font-size: 19px; font-weight: 600; }
@@ -74,7 +75,7 @@ h3 { font-size: 19px; font-weight: 600; }
 .free { margin-top: 12px; font-size: 14px; color: var(--muted); }
 
 /* step rail: a stepper with a status under each step */
-.rail { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin-bottom: 16px; padding: 14px 6px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.rail { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin-bottom: 16px; padding: 14px 6px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
 .rail button { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; border: 0; background: none; padding: 0 4px; min-width: 0; color: var(--muted); }
 .rail button::before { content: ""; position: absolute; top: 15px; right: calc(50% + 22px); left: calc(-50% + 22px); height: 2px; border-radius: 1px; background: var(--track); }
 .rail button:first-child::before { display: none; }
@@ -157,7 +158,7 @@ input.time { width: 108px; text-align: center; font-variant-numeric: tabular-num
 @keyframes slide { 0% { left: -30%; } 100% { left: 100%; } }
 
 /* players */
-.player { max-width: 960px; }
+.player { max-width: 960px; margin-left: auto; margin-right: auto; }
 .stage { position: relative; background: #e9ebe6; border-radius: 10px; overflow: hidden; aspect-ratio: 16 / 9; }
 .stage video { display: block; width: 100%; height: 100%; object-fit: contain; background: #e9ebe6; }
 .stage canvas.overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
@@ -244,17 +245,6 @@ input.time { width: 108px; text-align: center; font-variant-numeric: tabular-num
 .big-line { font-size: 22px; font-weight: 600; color: var(--accent); }
 .why-list { list-style: disc; margin: 10px 0 0 22px; color: var(--ink-2); font-size: 16px; display: grid; gap: 4px; }
 
-/* reaction */
-.cam { margin-top: 12px; max-width: 640px; }
-.cam .stage { aspect-ratio: 16 / 9; }
-.countdown { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--rose); }
-.countdown:empty { display: none; }
-.clips { list-style: none; display: grid; gap: 14px; margin-top: 14px; }
-.clips li { display: grid; grid-template-columns: 280px 1fr; gap: 14px; align-items: center; }
-.clips video { width: 280px; border-radius: 8px; background: #e9ebe6; display: block; }
-.clips .clip-meta { display: grid; gap: 6px; justify-items: start; }
-.reaction-player { max-width: 640px; }
-
 @media (max-width: 1500px) {
   html { font-size: 16px; }
   .wrap { padding: 20px 24px 0; gap: 20px; }
@@ -268,7 +258,6 @@ input.time { width: 108px; text-align: center; font-variant-numeric: tabular-num
   .side { position: static; }
   .grid2, .srow .grid3 { grid-template-columns: 1fr; }
   .q { grid-template-columns: 1fr; }
-  .clips li { grid-template-columns: 1fr; }
 }
 
 /* ================================================================ v2 polish (2026-12-16) */
@@ -359,12 +348,7 @@ input.time { width: 108px; text-align: center; font-variant-numeric: tabular-num
 .pp-rules div { display: grid; grid-template-columns: 20px 1fr; gap: 10px; align-items: start; font-size: 14px; color: var(--accent); font-weight: 500; }
 .pp-rules svg { width: 18px; height: 18px; fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; margin-top: 1px; }
 
-/* narrower screens: the passport moves under the recordings list */
 @media (max-width: 1700px) {
-  .wrap { grid-template-columns: 300px minmax(0, 1fr); grid-template-areas: "side detail" "pass detail"; }
-  .side { grid-area: side; position: static; }
-  .detail { grid-area: detail; }
-  .passport { grid-area: pass; position: static; max-height: none; margin-bottom: 24px; }
   .screens { gap: 18px; }
   .brand, .bar-right { min-width: 0; }
   .local { display: none; }
@@ -374,7 +358,6 @@ input.time { width: 108px; text-align: center; font-variant-numeric: tabular-num
   .st-text small { display: none; }
 }
 @media (max-width: 1100px) {
-  .wrap { grid-template-columns: 1fr; grid-template-areas: "side" "detail" "pass"; }
   .checklist { grid-template-columns: 1fr; }
 }
 /* "no" to name and face is a normal choice: hands only, not a warning */

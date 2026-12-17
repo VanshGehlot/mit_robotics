@@ -256,7 +256,7 @@ async function openPage(cdp, port, label) {
   for (const d of ["Page", "Runtime", "Network", "Log"]) await page.send(`${d}.enable`);
   await page.send("Emulation.setDeviceMetricsOverride", { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
   await page.send("Emulation.setFocusEmulationEnabled", { enabled: true });
-  await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/` });
+  await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/lesson` });
   await page.waitFor(READY, 15000, "app ready");
   return page;
 }
@@ -786,7 +786,7 @@ async function main() {
     timings.testsPageText = await page.eval(`document.body.innerText`);
     const shot = await page.shot("x4_learner_test_page.png");
     await page.key("esc");
-    await page.waitFor(`location.pathname === '/' && ${READY}`, 10000, "back to the demo");
+    await page.waitFor(`location.pathname === '/lesson' && ${READY}`, 10000, "back to the demo");
     await sleep(1000);
     const screen = await page.eval(DOM.screen);
     const nTests2 = (await api(P, "/api/tests")).tests.length;

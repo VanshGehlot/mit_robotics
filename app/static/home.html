@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MueKru</title>
+<link rel="stylesheet" href="/static/fonts.css">
+<link rel="stylesheet" href="/static/home.css">
+</head>
+<body>
+  <header class="bar">
+    <a class="brand" href="/"><b>MueKru</b> <span lang="th">มือครู</span></a>
+    <span class="local"><i></i>Runs on this laptop</span>
+    <a class="pill ghost" href="/lesson">Open the lesson</a>
+  </header>
+
+  <main id="app">
+    <section class="gate" id="gate">
+      <p class="kicker">MueKru</p>
+      <h1>I am…</h1>
+      <div class="choices">
+        <button class="choice" type="button" id="pick-trainer">
+          <b>a trainer</b>
+          <span>Create a training session.</span>
+        </button>
+        <button class="choice" type="button" id="pick-trainee">
+          <b>a trainee</b>
+          <span>Attend a session a trainer made.</span>
+        </button>
+      </div>
+    </section>
+
+    <section class="panel" id="accounts" hidden>
+      <button class="back" type="button" id="accounts-back">I am…</button>
+      <h1 id="accounts-title">Accounts</h1>
+      <p class="lede" id="accounts-lede"></p>
+      <form class="add" id="add-form">
+        <label class="field">
+          <span>Name</span>
+          <input id="add-name" name="name" maxlength="60" autocomplete="name" required>
+        </label>
+        <button class="btn" type="submit">Add</button>
+      </form>
+      <p class="err" id="accounts-err"></p>
+      <ul class="people" id="people"></ul>
+    </section>
+
+    <section class="panel" id="desk" hidden>
+      <div class="desk-head">
+        <button class="back" type="button" id="desk-back">Accounts</button>
+        <div>
+          <p class="kicker" id="desk-role"></p>
+          <h1 id="desk-name"></h1>
+        </div>
+      </div>
+
+      <div id="trainer-desk" hidden>
+        <div class="card">
+          <h2>New training session</h2>
+          <p class="lede">This opens Add a recording, where you build the session.</p>
+          <a class="btn" id="btn-new-session" href="/onboard">Create session</a>
+          <p class="err" id="session-err"></p>
+        </div>
+        <h2 class="list-title">Sessions you created</h2>
+        <ul class="sessions" id="trainer-sessions"></ul>
+      </div>
+
+      <div id="trainee-desk" hidden>
+        <h2>Training sessions</h2>
+        <p class="lede">Choose a session a trainer created.</p>
+        <ul class="sessions" id="trainee-sessions"></ul>
+        <p class="err" id="attend-err"></p>
+      </div>
+    </section>
+  </main>
+<script src="/static/home.js"></script>
+</body>
+</html>

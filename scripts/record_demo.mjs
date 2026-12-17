@@ -215,10 +215,10 @@ async function main() {
   const go = async (n) => {
     await key(String(n));
     if (n === 4) { await waitFor(LAB_READY, 15000, "the Robot lab"); return; }
-    await waitFor(`location.pathname === '/' && ${READY} && ${SCREEN} === ${NAV[n]}`, 15000, `screen ${n}`);
+    await waitFor(`location.pathname === '/lesson' && ${READY} && ${SCREEN} === ${NAV[n]}`, 15000, `screen ${n}`);
   };
 
-  await send("Page.navigate", { url: `${base}/` });
+  await send("Page.navigate", { url: `${base}/lesson` });
   await waitFor(READY, 15000, "the app");
   await key("r", true);
   await waitFor(`${SCREEN} === 1 && ${TICKS} === 0`, 5000, "reset");
@@ -333,7 +333,7 @@ async function main() {
     mark("E: learner test results");
     await sleep(H(6));
     await key("esc");
-    await waitFor(`location.pathname === '/' && ${READY}`, 10000, "back to the demo");
+    await waitFor(`location.pathname === '/lesson' && ${READY}`, 10000, "back to the demo");
     await sleep(H(1));
   }
   await go(6);

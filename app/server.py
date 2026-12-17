@@ -58,6 +58,7 @@ STATIC_DIR = (ROOT / "app" / "static").resolve()
 if str(ROOT / "app") not in sys.path:
     sys.path.insert(0, str(ROOT / "app"))
 import recordings  # noqa: E402  (upload, onboarding and switching recordings)
+import accounts  # noqa: E402  (trainer and trainee accounts, training sessions)
 import tap  # noqa: E402  (optional teacher's tap: camera check of the part; off unless --tap)
 import coach  # noqa: E402  (optional live coach, realtime voice; off unless --coach)
 DATA_DIR = Path(os.environ.get("MUEKRU_DATA_DIR") or ROOT / "data").resolve()
@@ -1773,7 +1774,11 @@ class Handler(BaseHTTPRequestHandler):
                 if f.parent == MEDIA_DIR.resolve() and f.name in ("clip.mp4", "poster.jpg"):
                     require_content()  # the clip and the picture in use follow "Teach people"
                 return self.send_file(f)
+            if path == "/api/accounts":
+                return self.send_json(accounts.overview())
             if path in ("/", "/index.html"):
+                return self.send_file(STATIC_DIR / "home.html")
+            if path == "/lesson":
                 return self.send_file(STATIC_DIR / "index.html")
             if path.startswith("/static/"):
                 f = safe_path(STATIC_DIR, path[len("/static/"):])
@@ -1793,6 +1798,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
 
     def do_POST(self):
+        path = urlparse(self.path).path
+        if path == "/api/accounts" or path.startswith("/api/accounts/") or path.startswith("/api/sessions"):
+            return self.accounts_route("POST")
         if self.is_rec():
             return self.rec_route("POST")
         if urlparse(self.path).path == "/api/voice/upload":
@@ -1841,6 +1849,22 @@ class Handler(BaseHTTPRequestHandler):
     def is_rec(self) -> bool:
         path = urlparse(self.path).path
         return path == "/api/rec" or path.startswith("/api/rec/")
+
+    def accounts_route(self, method: str):
+        try:
+            u = urlparse(self.path)
+            body = self.read_body() if method == "POST" else {}
+            return self.send_json(accounts.route(method, unquote(u.path), body))
+        except ApiError as e:
+            return self.send_error_json(e.status, e.message)
+        except (BrokenPipeError, ConnectionResetError):
+            return
+        except Exception as e:
+            print(f"{method} {self.path} did not work: {e!r}", file=sys.stderr, flush=True)
+            try:
+                return self.send_error_json(500, "Server error")
+            except OSError:
+                return
 
     def rec_route(self, method: str):
         """Recordings: upload, onboarding answers, jobs and switching. See app/recordings.py."""
@@ -1891,6 +1915,7 @@ class QuietServer(ThreadingHTTPServer):
 
 
 recordings.init(sys.modules.get(__name__) or types.SimpleNamespace(**globals()))
+accounts.init(sys.modules.get(__name__) or types.SimpleNamespace(**globals()))
 coach.init(sys.modules.get(__name__) or types.SimpleNamespace(**globals()))
 tap.init(sys.modules.get(__name__) or types.SimpleNamespace(**globals()))
 

@@ -81,7 +81,7 @@ robot_open = learner_passed        (on the steps as they are now)
 | **Consent as data** | Teach people, send pictures to an AI service, robot labs, name and face. Four answers, each yes, no or not asked, with who asked him and a change log. |
 | **3D hands from stereo video** | 21 points per hand found in each camera view, then triangulated with the rig's calibration. No smoothing, no guessing. |
 | **Robot lab** | A rotatable 3D view of his real hand motion, per step episodes with a ready or review verdict, and an episode download that carries his consent. |
-| **Add a recording in 7 steps** | Upload, cut, consent, find hands, write steps, check, use. All in the browser at `/onboard`. |
+| **Add a recording in 5 steps** | Name the job, upload the video, consent, find hands, write steps, check, use. All in the browser at `/onboard`. |
 | **Learner tests** | Record a try before and a try after for each learner, including anyone who did worse. |
 | **Stage ready** | Full screen mode, clicker support, a saved backup run, and a preflight script that says STOP when something is not ready. |
 
@@ -96,7 +96,7 @@ python3 scripts/sample_setup.py
 ./run.sh
 ```
 
-The starter set is a test pattern video with three placeholder steps and no consent, so the robot side starts locked. That is the rule working. To use a real recording, open `/onboard` and follow the seven steps.
+The starter set is a test pattern video with three placeholder steps and no consent, so the robot side starts locked. That is the rule working. To use a real recording, open `/onboard` and follow the five steps.
 
 | Command | What it does |
 |:--|:--|

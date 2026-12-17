@@ -974,7 +974,7 @@
   document.addEventListener("keydown", (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key;
-    if (k === "Escape") { location.href = "/"; return; }
+    if (k === "Escape") { location.href = "/lesson"; return; }
     if (k === " ") { e.preventDefault(); togglePlay(); return; }
     if (k === "ArrowRight") { e.preventDefault(); vid.pause(); seekFrame(currentFrame() + (e.shiftKey ? fps : 1)); return; }
     if (k === "ArrowLeft") { e.preventDefault(); vid.pause(); seekFrame(currentFrame() - (e.shiftKey ? fps : 1)); return; }
@@ -1000,7 +1000,7 @@
     try {
       await fetch("/api/screen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ screen: Number(a.dataset.screen) }) });
     } catch (err) { /* the app still opens */ }
-    location.href = "/";
+    location.href = "/lesson";
   }));
 
   // ---------------------------------------------------------------- gate

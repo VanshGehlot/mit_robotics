@@ -280,7 +280,7 @@ async function main() {
     const note = await page.eval(text("flow-note"));
     const before = await state(LIVE);
     await page.eval("document.querySelectorAll('#flow li')[2].click()");
-    await page.waitFor("location.pathname === '/'", 6000, "opened the app");
+    await page.waitFor("location.pathname === '/lesson'", 6000, "opened the app");
     await sleep(800);
     const after = await state(LIVE);
     return [note.includes("never moves") && after.state.screen === before.state.screen,

@@ -159,8 +159,8 @@
   function openPart(p) {
     if (p.page) { location.href = p.page; return; }
     // On a live server, opening a part from here never moves the shared screen.
-    if (!rehearsal()) { location.href = "/"; return; }
-    post("/api/screen", { screen: p.screen }).catch(() => {}).finally(() => { location.href = "/"; });
+    if (!rehearsal()) { location.href = "/lesson"; return; }
+    post("/api/screen", { screen: p.screen }).catch(() => {}).finally(() => { location.href = "/lesson"; });
   }
   function buildFlow() {
     const ol = $("flow");
@@ -231,7 +231,7 @@
     return [
       { href: "/static/table.html", name: "Table view", text: "his hands, life size, for a projector over the learner's table." },
       { href: "/static/judge.html", name: "Judge page", text: "full screen Yes or No for robots, for the moment he says no." },
-      { href: "/onboard", name: "Add a recording", text: "upload, his answers, steps, hands, and his reaction." },
+      { href: "/onboard", name: "Add a recording", text: "upload, his answers, steps, and hands." },
       { href: "/static/testrun.html", name: "Test a learner", text: "the trainer's guided test: kit check, try before, lesson, try after." },
       { href: "/tests", name: "Learner tests", text: "every result, before and after." },
       snap && snap.coach && snap.coach.enabled
@@ -383,10 +383,10 @@
     if (s.screen && mayMove() && snap && snap.state.screen !== s.screen) {
       post("/api/screen", { screen: s.screen }).catch(() => {});
     }
-    const want = s.page || "/";
+    const want = s.page || "/lesson";
     const [wantPath, wantHash] = want.split("#");
     const cur = framePlace();
-    const same = cur.path === wantPath || (wantPath === "/" && cur.path === "/index.html");
+    const same = cur.path === wantPath;
     if (!same || (wantHash && cur.hash !== `#${wantHash}`)) $("frame").src = want;
   }
   function go(i) {

@@ -12,7 +12,7 @@
 // Chrome runs behind a dead proxy, so nothing can load from the internet, and
 // with a fake camera for the thank you clip. Screenshots go to /tmp/muekru_clips/onboard_*.png.
 
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -174,7 +174,7 @@ const stepIs = (n) => `document.querySelector('#rail button.on')?.dataset.step =
 const hashId = `((location.hash.match(/rec=([^&]+)/) || [])[1] || "")`;
 
 async function main() {
-  for (const f of ["t.mp4", "st.mp4", "r.mp4"]) if (!existsSync(join(VIDS, f))) throw new Error(`missing test video ${join(VIDS, f)}`);
+  for (const f of ["t.mp4", "st.mp4"]) if (!existsSync(join(VIDS, f))) throw new Error(`missing test video ${join(VIDS, f)}`);
   const cdp = await launchChrome();
   await cdp.send("Browser.grantPermissions", { origin: BASE, permissions: ["videoCapture", "audioCapture"] });
   const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" });
@@ -184,47 +184,37 @@ async function main() {
   await page.size(1920, 1080);
   await page.send("Emulation.setFocusEmulationEnabled", { enabled: true });
   await page.send("Page.navigate", { url: `${BASE}/onboard` });
-  await page.waitFor(`document.querySelectorAll('#rec-list .rec-card').length > 0`, 15000, "recordings list");
+  await page.waitFor(`!!document.querySelector('#rail')`, 15000, "onboard loaded");
+  ok("side columns are gone", await page.eval(`!document.querySelector('#rec-list') && !document.querySelector('#passport')`));
 
-  // 0. list and the demo recording
-  const first = await page.eval(`document.querySelector('#rec-list .rec-card')?.innerText`);
-  ok("list shows the demo recording first, marked In the demo", /Demo recording/.test(first) && /In the demo/.test(first), first.replace(/\n/g, " | "));
-  await page.click(`#rec-list .rec-card[data-id="original"]`);
-  ok("clicking a recording opens its first unfinished step", await page.waitFor(stepIs(3), 5000, "consent step for the original"));
-  await page.click(`#rail button[data-step="1"]`);
+  // 0. the demo recording
+  const demo = (await api("/api/rec")).data.recordings.find((r) => r.id === "original");
+  ok("demo recording is active in the API", demo && demo.active, JSON.stringify(demo));
+  await page.send("Page.navigate", { url: `${BASE}/onboard#rec=original&step=1` });
   await page.waitFor(`!!document.querySelector('#step-card video')`, 8000, "original clip player");
-  ok("original shows the prepared clip without cutting", await page.eval(`!document.querySelector('#btn-cut') && /Prepared demo clip/.test(document.querySelector('#step-card').innerText)`));
+  ok("original shows the video, title, and none of the old cut controls", await page.eval(`!!document.querySelector('#step-card video') && !!document.querySelector('#title') && !document.querySelector('#btn-cut') && !document.querySelector('#trim-stereo') && !document.querySelector('#step-card .seg.speed')`));
   await page.shot("onboard_00_original.png");
 
   // 1. upload a normal video
-  await page.click("#btn-new");
+  await page.send("Page.navigate", { url: `${BASE}/onboard#new` });
   await page.waitFor(`!!document.querySelector('#drop-video')`, 5000, "drop zone");
   await page.shot("onboard_01_upload.png");
   await page.setFile("#file-video", join(VIDS, "t.mp4"));
   const id = await page.waitFor(`${hashId}`, 20000, "upload finished and selected");
   ok("upload by file picker creates a recording and opens it", /^r-\d{8}-\d{6}-[0-9a-f]{4}$/.test(id), id);
-  await page.waitFor(`!!document.querySelector('#trim-start')`, 20000, "trim fields");
-  ok("16:9 video: stereo box not ticked", (await page.eval(`document.querySelector('#trim-stereo').checked`)) === false);
-  // the range check
-  await page.type("#trim-start", "0:02");
-  await page.type("#trim-end", "0:04");
-  ok("a part shorter than the minimum disables Cut", await page.eval(`document.querySelector('#btn-cut').disabled && document.querySelector('#trim-length').classList.contains('bad')`));
-  await page.type("#trim-end", "12");
-  ok("10 s part enables Cut", await page.eval(`!document.querySelector('#btn-cut').disabled`), await page.eval(`document.querySelector('#trim-length').innerText`));
+  await page.waitFor(`!!document.querySelector('#step-card video') && !!document.querySelector('#title')`, 20000, "video and title");
+  ok("video step is title and the recording only", await page.eval(`!document.querySelector('#btn-cut') && !document.querySelector('#trim-start') && !document.querySelector('#trim-stereo') && !document.querySelector('#step-card .seg.speed')`));
   await page.shot("onboard_02_trim.png");
-  await page.click("#btn-cut");
-  const cut = await waitRec(id, (r) => r.clip_url && (!r.job || r.job.state !== "running"), 60000, "clip cut");
-  ok("cut job makes a clip of the right length", cut.clip_url && Math.abs((cut.clip_duration_s || 0) - 10) < 0.6, `clip ${cut.clip_duration_s}s, job ${cut.job && cut.job.state}`);
-  await page.waitFor(`/The cut clip/.test(document.querySelector('#step-card').innerText)`, 10000, "cut clip shown");
+  const cut = await waitRec(id, (r) => r.clip_url && (!r.job || r.job.state !== "running"), 60000, "whole video prepared");
+  ok("the whole upload is kept, with no trim", cut.clip_url && Math.abs((cut.clip_duration_s || 0) - (cut.upload.duration_s || 0)) < 0.6 && !(cut.trim && cut.trim.stereo_left), `clip ${cut.clip_duration_s}s of ${cut.upload && cut.upload.duration_s}s`);
   await page.shot("onboard_03_cut.png");
 
-  // 2. skill
-  await page.click(`#rail button[data-step="2"]`);
+  // title is on the video step
   await page.waitFor(`!!document.querySelector('#title')`, 5000, "title field");
   await page.type("#title", "Test skill: fit a part");
   await waitRec(id, (r) => r.title === "Test skill: fit a part", 5000, "title saved");
   ok("title saves by PUT", true);
-  ok("list card shows the title", await page.waitFor(`/Test skill: fit a part/.test(document.querySelector('#rec-list').innerText)`, 6000, "title in list"));
+  ok("step header shows the title", await page.waitFor(`/Test skill: fit a part/.test(document.querySelector('#step-card .eyebrow')?.innerText || '')`, 6000, "title in header"));
 
   // 3. consent
   await page.click("#btn-next");
@@ -303,90 +293,26 @@ async function main() {
   await page.waitFor(`!!document.querySelector('#btn-activate')`, 15000, "switched back");
   ok("switch back restores the demo recording", (await api("/api/rec")).data.active === "original");
 
-  // 7. reaction without face consent, then with
-  await page.click(`#rail button[data-step="7"]`);
-  await page.waitFor(`!!document.querySelector('#drop-reaction')`, 5000, "reaction drop");
-  ok("no face consent: box required", await page.eval(`!!document.querySelector('#reaction-noface') && document.querySelector('#drop-reaction').classList.contains('disabled')`));
-  await page.setFile("#file-reaction", join(VIDS, "r.mp4"));
-  await sleep(400);
-  ok("upload is refused until the box is ticked", /Tick the box first/.test(await page.eval(`document.querySelector('#reaction-err').innerText`)) && !(await rec(id)).reaction);
-  await page.check("#reaction-noface");
-  await page.setFile("#file-reaction", join(VIDS, "r.mp4"));
-  const rx = await waitRec(id, (r) => r.reaction && (!r.job || r.job.state !== "running"), 60000, "reaction saved");
-  ok("reaction saved with face=no_face", !!rx.reaction, JSON.stringify(rx.reaction));
-  await page.waitFor(`!!document.querySelector('#btn-reaction-remove')`, 8000, "reaction player");
-  // Remove right away, while the video may still be loading: the page has to let go of the file
-  // first, or Chrome asks for the deleted file and logs a 404 (checked under "no page errors").
-  await page.shot("onboard_09_reaction.png");
-  await page.click("#btn-reaction-remove");
-  await page.click("#btn-reaction-remove");
-  await waitRec(id, (r) => !r.reaction, 8000, "reaction removed");
-  ok("two-click remove deletes the reaction", true);
-  // face yes
-  await page.click(`#rail button[data-step="3"]`);
+  ok("the pipeline ends at Ready", await page.eval(`document.querySelectorAll('#rail button').length === 5 && !document.querySelector('#rail button[data-step="6"]')`));
+  // face yes still shows his name on the consent step
+  await page.click(`#rail button[data-step="2"]`);
   await page.waitFor(`!!document.querySelector('#c-name')`, 5000, "consent again");
   await page.click(`.tri[data-q="face"] button[data-v="yes"]`);
   await page.waitFor(`!document.querySelector('#c-name').closest('label').hidden`, 3000, "name field shows");
   await page.type("#c-name", "Test Worker");
   const fy = await waitRec(id, (r) => r.consent.face === "yes" && r.worker.name === "Test Worker", 6000, "face yes + name");
   ok("face yes shows and saves his name", fy.worker.display === "name", JSON.stringify(fy.worker));
-  await page.click(`#rail button[data-step="7"]`);
-  await page.waitFor(`!!document.querySelector('#drop-reaction')`, 5000, "reaction drop again");
-  ok("face yes: no box needed", await page.eval(`!document.querySelector('#reaction-noface') && !document.querySelector('#drop-reaction').classList.contains('disabled')`));
-  await page.setFile("#file-reaction", join(VIDS, "r.mp4"));
-  const ry = await waitRec(id, (r) => r.reaction && (!r.job || r.job.state !== "running"), 60000, "reaction with face");
-  ok("reaction saved with face=yes", !!ry.reaction);
 
-  // thank you clip from the fake camera
-  await page.check("#thanks-ok");
-  await page.click("#btn-cam-on");
-  let camOk = false;
-  try { await page.waitFor(`!document.querySelector('#btn-rec').hidden`, 6000, "camera on"); camOk = true; } catch { camOk = false; }
-  if (camOk) {
-    ok("camera turns on (Chrome's test camera)", true);
-    await page.click("#btn-rec");
-    await sleep(2500);
-    await page.click("#btn-stop");
-    ok("a recorded take is ready to save", await page.waitFor(`!document.querySelector('#btn-save-thanks').hidden`, 8000, "take ready"));
-    await page.click("#btn-save-thanks");
-  } else {
-    // Headless Chrome on this Mac never answers getUserMedia, even with a fake camera.
-    // Record a short webm from a canvas instead and post it the way the page does.
-    ok("camera in headless Chrome (not testable here, the request never answers)", true, "skipped");
-    const st = await page.eval(`(async () => {
-      const c = document.createElement("canvas"); c.width = 320; c.height = 240; const g = c.getContext("2d");
-      const s = c.captureStream(15); const mr = new MediaRecorder(s, { mimeType: "video/webm" }); const parts = [];
-      mr.ondataavailable = (e) => parts.push(e.data); mr.start(200);
-      for (let i = 0; i < 30; i++) { g.fillStyle = i % 2 ? "#0f4a3a" : "#f5f4ef"; g.fillRect(0, 0, 320, 240); await new Promise((r) => setTimeout(r, 66)); }
-      mr.stop(); await new Promise((r) => (mr.onstop = r));
-      const b = new Blob(parts, { type: "video/webm" });
-      const r = await fetch(location.origin + "/api/rec/" + ${JSON.stringify(id)} + "/thanks?name=thanks.webm&learner_ok=1", { method: "POST", headers: { "Content-Type": "video/webm" }, body: b });
-      return r.status + " " + b.size;
-    })()`);
-    ok("thank you upload accepted", /^200 /.test(st), st);
-  }
-  const th = await waitRec(id, (r) => r.thanks.length === 1 && (!r.job || r.job.state !== "running"), 60000, "thanks saved");
-  ok("thank you clip saved and listed", th.thanks.length === 1, JSON.stringify(th.thanks[0]));
-  await page.waitFor(`document.querySelectorAll('#thanks-list li').length === 1`, 8000, "thanks listed");
-  await page.shot("onboard_10_thanks.png");
-  await page.eval(`document.querySelector('#btn-cam-off') && !document.querySelector('#btn-cam-off').hidden && document.querySelector('#btn-cam-off').click()`);
-
-  // stereo upload, cut keeps the left view, then delete
-  await page.click("#btn-new");
+  // a wide upload still has no stereo control, then delete
+  await page.send("Page.navigate", { url: `${BASE}/onboard#new` });
   await page.waitFor(`!!document.querySelector('#drop-video')`, 5000, "drop zone again");
   await page.setFile("#file-video", join(VIDS, "st.mp4"));
-  await page.waitFor(`${hashId} && ${hashId} !== ${JSON.stringify(id)}`, 20000, "stereo uploaded");
+  await page.waitFor(`${hashId} && ${hashId} !== ${JSON.stringify(id)}`, 20000, "wide video uploaded");
   const sid = await page.eval(hashId);
-  await page.waitFor(`!!document.querySelector('#trim-stereo')`, 20000, "stereo trim");
-  ok("2560x720: stereo box pre-ticked", await page.eval(`document.querySelector('#trim-stereo').checked`));
-  await page.type("#trim-end", "8");
-  await page.click("#btn-cut");
-  const sc = await waitRec(sid, (r) => r.clip_url && (!r.job || r.job.state !== "running"), 60000, "stereo cut");
-  const media = (process.env.MUEKRU_MEDIA_DIR || "/tmp/muekru_onb/media");
-  const clipPath = join(media, sc.clip_url.replace(/^\/media\//, "").replace(/\?.*$/, ""));
-  const pr = spawnSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", clipPath], { encoding: "utf8" });
-  ok("stereo cut keeps the left view (1280 wide)", /^1280,720/.test(pr.stdout.trim()), `${pr.stdout.trim()} ${pr.stderr.trim()}`);
-  await page.click(`#rail button[data-step="6"]`);
+  await page.waitFor(`!!document.querySelector('#step-card video')`, 20000, "wide video player");
+  ok("wide video has no stereo or cut controls", await page.eval(`!document.querySelector('#trim-stereo') && !document.querySelector('#btn-cut')`));
+  await waitRec(sid, (r) => !r.job || r.job.state !== "running", 60000, "wide video settled");
+  await page.click(`#rail button[data-step="5"]`);
   await page.waitFor(`!!document.querySelector('#btn-delete')`, 5000, "delete button");
   ok("not ready: why list shown", await page.eval(`document.querySelectorAll('.why-list li').length > 0`), await page.eval(`document.querySelector('.why-list')?.innerText.replace(/\\n/g, '; ')`));
   await page.click("#btn-delete");
@@ -396,8 +322,8 @@ async function main() {
   ok("second click deletes it", (await api(`/api/rec/${sid}`)).status === 404);
 
   // smaller screen
-  await page.click(`#rec-list .rec-card[data-id="${id}"]`);
-  await page.waitFor(`${hashId} === ${JSON.stringify(id)}`, 5000, "select first rec");
+  await page.send("Page.navigate", { url: `${BASE}/onboard#rec=${encodeURIComponent(id)}&step=1` });
+  await page.waitFor(`${hashId} === ${JSON.stringify(id)}`, 5000, "first rec in hash");
   await page.size(1440, 900);
   await sleep(500);
   await page.shot("onboard_11_1440.png");
@@ -406,7 +332,7 @@ async function main() {
   // Esc goes back to the demo
   await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-  await page.waitFor(`location.pathname === "/"`, 8000, "Esc back to the demo");
+  await page.waitFor(`location.pathname === "/lesson"`, 8000, "Esc back to the demo");
   ok("Esc returns to the demo", true);
 
   const outside = page.requests.filter((u) => !u.startsWith(BASE) && !u.startsWith("blob:") && !u.startsWith("data:") && u !== "about:blank");

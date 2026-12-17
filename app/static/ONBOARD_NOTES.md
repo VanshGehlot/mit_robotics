@@ -14,22 +14,18 @@ Server side lives in `app/recordings.py`; this page only calls `/api/rec...`.
 ## Page structure
 - Top bar (same as /lab): brand, `.screens` nav (1 to 5 POST /api/screen then open "/", 6 opens /lab),
   `#conn` ("The app is not answering", shown when polling fails), "Back to the demo".
-- Left `aside.side`: `#btn-new`, `#rec-list` (one `button.rec-card[data-id]` per recording,
-  original first), `#free` (free disk space).
-- Middle `section.detail`: `#rail` (stepper: 7 `button[data-step]`, `.on` = current, `.done`, `.busy`
+- `section.detail`: `#rail` (stepper: 5 `button[data-step]`, `.on` = current, `.done`, `.busy`
   while a job for that step runs; `.dot.mark.done/.needs`; a status line under each from `railSub()`),
-  `#step-card` (the current step, with an `.eyebrow` "Step n of 7" added by `renderStep()`),
+  `#step-card` (the current step, with an `.eyebrow` "Step n of 5" added by `renderStep()`),
   `#btn-back`, `#nav-note`, `#btn-next` (the nav row is sticky at the bottom).
-- Right `aside#passport` (`renderPassport()`): the selected recording at a glance. Ready for the demo
-  (6 segments), "Where it may go" (his 4 answers as routes: people, AI, robots, name and face),
-  who asked him, his share (mockup), the two checks, the last consent change, and what the data holds.
-  With no recording selected it shows "How it works". Under 1700 px wide it moves below the list.
-- Hidden file inputs: `#file-video` (new upload), `#file-reaction` (his reaction).
+- Open a recording with the URL hash: `#rec=<id>&step=<n>`, or `#new` for a new upload. There is no
+  recordings list or passport column on the page anymore.
+- Hidden file input: `#file-video` (new upload).
 - URL hash keeps the place: `#new` or `#rec=<id>&step=<n>`. Esc goes back to `/`
   (not while typing or in full screen).
 
 ## Main JS pieces (onboard.js)
-- `S`: page state. `S.list` = last `GET /api/rec`, `S.rec` = selected recording, `S.step` 1..7.
+- `S`: page state. `S.list` = last `GET /api/rec`, `S.rec` = selected recording, `S.step` 1..5.
 - `api(method, path, body)`: fetch wrapper, throws `Error(data.error)`. `sendFile(url, file, type, onProgress)`:
   XHR upload with real progress. Both bump `S.seq` so an older poll never overwrites newer state.
 - `pollLoop()` / `refreshNow()` / `applyList()` / `mergeRec()`: poll every 1 s while any job runs
@@ -39,7 +35,7 @@ Server side lives in `app/recordings.py`; this page only calls `/api/rec...`.
   `setIfIdle()` and `S.pending` stop polls from overwriting a field being edited.
 - `player(url, {overlay, extra})`: video + speed buttons (0.25x/0.5x/1x, shared, saved in
   localStorage `muekru.onboardRate`) + "Full screen" on the `.stage` (video plus overlay canvas).
-- `drawHands()` / `nearestFrame()`: 2D skeleton overlay on step 4. Left `#c98a12`, right `#3f8f7c`.
+- `drawHands()` / `nearestFrame()`: 2D skeleton overlay on step 3. Left `#c98a12`, right `#3f8f7c`.
   Draws only frames the tracker really saw (within 1.5 frames), never in between.
 - `progress()`, `showJob()`: progress bars and job failure messages.
 - `twoClick()`: "Delete for good?" style confirm (4 s window).
@@ -47,13 +43,11 @@ Server side lives in `app/recordings.py`; this page only calls `/api/rec...`.
 ## Steps and API calls
 | Step | View | Done when | Calls |
 |---|---|---|---|
-| 1 Video | `viewUpload` (no rec) / `viewVideo` | `ready.clip` | `POST /api/rec/upload?name=` (raw body), `POST /api/rec/<id>/clip {start,end,stereo_left}`. Original: shows the clip only. Stereo box pre-ticked when width/height >= 2.4. |
-| 2 Skill | `viewSkill` (`#title`) | title set | `PUT /api/rec/<id> {title}` on change |
-| 3 Consent | `viewConsent` (`#c-by #c-on #c-signed`, `.tri[data-q]`, `#c-name`, `#c-share`, `#c-owned #c-private`, `#c-status`, `#c-log`) | `consent_confirmed` + both checks | `PUT /api/rec/<id> {worker / consent / checks}` per field |
-| 4 Hands | `viewHands` (`#btn-hands`, `#hands-result`) | `ready.hands` | `POST /api/rec/<id>/hands`, `GET /api/rec/<id>/hands` for the overlay |
-| 5 Steps | `viewSteps` (`#draft-agree #btn-draft`, `#srows`, `#btn-add-step #btn-save-steps`, `#steps-err`) | every step approved | `POST /api/rec/<id>/draft {confirm:true}`, `PUT /api/rec/<id>/steps {steps}` |
-| 6 Ready | `viewReady` (`#ready-list`, `#btn-activate`, `#btn-switch-back`, `#btn-delete`) | `active` | `POST /api/rec/<id>/activate`, `POST /api/rec/original/activate`, `POST /api/rec/<id>/delete` |
-| 7 Reaction | `viewReaction` (`#thanks-ok #btn-cam-on #btn-rec #btn-stop #btn-save-thanks`, `#thanks-list`, `#reaction-noface`, `#drop-reaction`, `#btn-reaction-remove`) | reaction or a thanks clip | `POST /api/rec/<id>/thanks?name=thanks.webm&learner_ok=1` (webm), `POST .../thanks/delete {n}`, `POST /api/rec/<id>/reaction?name=&face=yes|no_face`, `POST .../reaction/delete` |
+| 1 Video | `viewUpload` (no rec) / `viewVideo` (`#title`, one player, no speed) | `ready.clip` and a title | `POST /api/rec/upload?name=` (raw body), `PUT /api/rec/<id> {title}` on change. The whole upload is prepared as the clip (`POST /api/rec/<id>/clip` from 0 to its length, no stereo crop). A title typed before the file is saved with the upload. Original: shows the clip and the title. |
+| 2 Consent | `viewConsent` (`#c-by #c-on #c-signed`, `.tri[data-q]`, `#c-name`, `#c-share`, `#c-owned #c-private`, `#c-status`, `#c-log`) | `consent_confirmed` + both checks | `PUT /api/rec/<id> {worker / consent / checks}` per field |
+| 3 Hands | `viewHands` (`#btn-hands`, `#hands-result`) | `ready.hands` | `POST /api/rec/<id>/hands`, `GET /api/rec/<id>/hands` for the overlay |
+| 4 Steps | `viewSteps` (`#draft-agree #btn-draft`, `#srows`, `#btn-add-step #btn-save-steps`, `#steps-err`) | every step approved | `POST /api/rec/<id>/draft {confirm:true}`, `PUT /api/rec/<id>/steps {steps}` |
+| 5 Ready | `viewReady` (`#ready-list`, `#btn-activate`, `#btn-switch-back`, `#btn-delete`) | `active` | `POST /api/rec/<id>/activate`, `POST /api/rec/original/activate`, `POST /api/rec/<id>/delete` |
 
 Step editor: rows stay sorted by start time, because the server sorts by start on save (so there is
 no move up/down). Unknown step fields are kept. Changing Thai text sets `th_status` back to "draft".

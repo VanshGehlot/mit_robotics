@@ -91,7 +91,7 @@
     if (k === "y") choose(true);
     else if (k === "n") choose(false);
     else if (k === "f") { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); }
-    else if (e.key === "Escape") location.href = "/";
+    else if (e.key === "Escape") location.href = "/lesson";
     else return;
     e.preventDefault();
   });

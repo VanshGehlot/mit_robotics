@@ -1,0 +1,69 @@
+/* Home: I am a trainer, or I am a trainee. Same calm paper as Add a recording. */
+:root {
+  --ink: #15211d; --muted: #66736e;
+  --paper: #f5f4ef; --card: #ffffff; --line: rgba(21, 33, 29, 0.10); --line-2: rgba(21, 33, 29, 0.20);
+  --accent: #0f4a3a; --accent-hover: #0b3a2d; --accent-soft: #e6efeb;
+  --rose: #b32a44;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: "Bai Jamjuree", sans-serif; background: var(--paper); color: var(--ink); min-height: 100vh; line-height: 1.4; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; opacity: 0.45; }
+[hidden] { display: none !important; }
+a { color: inherit; }
+
+.bar { display: flex; align-items: center; justify-content: space-between; gap: 20px; height: 64px; padding: 0 28px; border-bottom: 1px solid var(--line); background: rgba(245, 244, 239, 0.96); }
+.brand { display: flex; align-items: baseline; gap: 10px; text-decoration: none; }
+.brand b { font-size: 24px; font-weight: 700; }
+.brand span { font-size: 21px; color: var(--muted); }
+.local { display: inline-flex; align-items: center; gap: 7px; font-size: 15px; color: var(--muted); }
+.local i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.pill { height: 38px; display: inline-flex; align-items: center; border-radius: 8px; padding: 0 14px; font-size: 15px; font-weight: 600; text-decoration: none; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-2); }
+
+main { max-width: 880px; margin: 0 auto; padding: 64px 24px 80px; }
+
+.kicker { font-size: 14px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+h1 { font-size: 64px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.05; margin: 8px 0 28px; }
+h2 { font-size: 22px; font-weight: 600; margin-bottom: 14px; }
+.lede { color: var(--muted); font-size: 18px; margin: -12px 0 22px; }
+
+.choices { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.choice { text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 28px 24px; min-height: 160px; display: flex; flex-direction: column; gap: 10px; }
+.choice:hover { border-color: var(--accent); background: var(--accent-soft); }
+.choice b { font-size: 32px; font-weight: 600; }
+.choice span { font-size: 17px; color: var(--muted); }
+
+.back { border: 0; background: none; color: var(--muted); font-weight: 600; padding: 0; margin-bottom: 8px; }
+.back:hover { color: var(--ink); }
+
+.add, .card { display: grid; gap: 12px; }
+.add { grid-template-columns: 1fr auto; align-items: end; margin-bottom: 18px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 22px; margin-bottom: 28px; }
+.field { display: grid; gap: 6px; }
+.field span { font-size: 14px; font-weight: 600; color: var(--muted); }
+input, select { height: 48px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--card); padding: 0 12px; font-size: 17px; width: 100%; }
+.btn { height: 48px; display: inline-flex; align-items: center; border: 0; border-radius: 8px; padding: 0 18px; background: var(--accent); color: #fff; font-weight: 600; font-size: 17px; text-decoration: none; }
+.btn:hover:not(:disabled) { background: var(--accent-hover); }
+.btn.ghost { background: var(--card); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-2); }
+.btn.small { height: 40px; font-size: 15px; }
+.btn.danger { background: var(--card); color: var(--rose); box-shadow: inset 0 0 0 1px rgba(179, 42, 68, 0.4); }
+
+.err { color: var(--rose); font-weight: 600; min-height: 0; }
+.err:empty { display: none; }
+
+.people, .sessions { list-style: none; display: grid; gap: 10px; }
+.people li, .sessions li { display: flex; align-items: center; justify-content: space-between; gap: 16px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+.who b, .sess b { display: block; font-size: 18px; }
+.who span, .sess span { color: var(--muted); font-size: 15px; }
+.row { display: flex; gap: 8px; flex-shrink: 0; }
+.list-title { margin-top: 8px; }
+.empty { color: var(--muted); font-size: 17px; }
+.desk-head { display: flex; flex-direction: column; align-items: flex-start; margin-bottom: 8px; }
+.desk-head h1 { margin-bottom: 18px; }
+
+@media (max-width: 700px) {
+  h1 { font-size: 44px; }
+  .choices, .add { grid-template-columns: 1fr; }
+  .people li, .sessions li { flex-direction: column; align-items: stretch; }
+}

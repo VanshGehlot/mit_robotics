@@ -35,7 +35,6 @@
     upload: '<path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>',
     fs: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
     play: '<path d="M7 5l12 7-12 7z"/>',
-    camera: '<path d="M4 7h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zM16 10l6-3v10l-6-3z"/>',
     person: '<circle cx="12" cy="7.5" r="3.5"/><path d="M5 20c.8-3.8 3.6-6 7-6s6.2 2.2 7 6"/>',
     spark: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6.3 6.3l2.8 2.8M14.9 14.9l2.8 2.8M6.3 17.7l2.8-2.8M14.9 9.1l2.8-2.8"/>',
     robot: '<rect x="5" y="8" width="14" height="11" rx="2"/><path d="M12 4v4M9 13h.01M15 13h.01M9.5 16.5h5"/>',
@@ -90,18 +89,20 @@
     list: null,         // GET /api/rec
     selId: null,        // selected recording, null = a new upload
     rec: null,          // the selected recording
-    step: 1,            // 1 to 7
+    step: 1,            // 1 to 6
     seq: 0,             // bumps on every change, so an older poll never overwrites it
     pending: new Set(), // fields being typed or saved
-    trim: {},           // recording id -> {start, end, stereo}, kept until "Cut this part"
+    trim: {},           // leftover from older cuts; cleared when a recording is deleted
     uploading: null,    // {name, p, loaded, total} while a new video uploads
     uploadErr: "",
     stepsFor: null, stepsDraft: [], stepsBase: "[]", stepsDirty: false,
+    draftTitle: "",     // title typed before a video exists, saved with the upload
     readyMsg: null,     // {id, text} shown once on the Ready step
-    onReactionFile: null,
+    trainerId: "",      // set when a trainer opened this page to create a session
     rate: 1,
     lastKeys: { list: "", rail: "", passport: "" },
   };
+  try { S.trainerId = sessionStorage.getItem("muekru.trainer") || ""; sessionStorage.removeItem("muekru.trainer"); } catch (e) { /* storage blocked */ }
   try {
     const r = Number(localStorage.getItem("muekru.onboardRate"));
     if ([0.25, 0.5, 1].includes(r)) S.rate = r;
@@ -197,12 +198,12 @@
 
   // ---------------------------------------------------------------- shared bits
   const JOB_LABEL = {
-    preview: "Making a preview", clip: "Cutting the clip", hands: "Finding his hands",
-    draft: "Drafting the steps with AI", reaction: "Saving his reaction", thanks: "Saving the thank you clip",
+    preview: "Making a preview", clip: "Preparing the video", hands: "Finding his hands",
+    draft: "Drafting the steps with AI",
   };
   const JOB_FAIL = {
-    preview: "Could not make a preview", clip: "Could not cut the clip", hands: "Could not find the hands",
-    draft: "Could not draft the steps", reaction: "Could not save his reaction", thanks: "Could not save the clip",
+    preview: "Could not make a preview", clip: "Could not prepare the video", hands: "Could not find the hands",
+    draft: "Could not draft the steps",
   };
 
   function progress() {
@@ -264,6 +265,9 @@
       const r = await api("PUT", `/api/rec/${encodeURIComponent(id)}`, patch);
       S.pending.delete(key);
       mergeRec(r);
+      if (key === "title" && S.trainerId && patch.title) {
+        api("POST", "/api/sessions/title", { trainer_id: S.trainerId, recording_id: id, title: patch.title }).catch(() => {});
+      }
       if (savedEl) flash(savedEl, "Saved");
     } catch (e) {
       S.pending.delete(key);
@@ -343,16 +347,23 @@
   }
   function player(url, opts = {}) {
     const video = h("video", { src: url, controls: true, playsinline: true, preload: "metadata" });
-    video.addEventListener("loadedmetadata", () => applyRate(video));
-    applyRate(video);
+    const paced = opts.speed !== false;
+    const fs = opts.fullscreen !== false;
+    if (paced) {
+      video.addEventListener("loadedmetadata", () => applyRate(video));
+      applyRate(video);
+    }
     const canvas = opts.overlay ? h("canvas", { class: "overlay" }) : null;
     const stage = h("div", { class: "stage" }, video, canvas);
-    stage.append(h("div", { class: "fs-ctrl" }, speedSeg(),
-      h("button", { class: "btn small ghost", type: "button", onclick: () => toggleFs(stage) }, "Exit full screen")));
-    const ctrl = h("div", { class: "ctrl" },
-      h("span", { class: "ctrl-label", text: "Speed" }), speedSeg(),
-      h("button", { class: "btn small ghost fs-btn", type: "button", onclick: () => toggleFs(stage) }, svg(ICON.fs), "Full screen"),
-      opts.extra ? [h("span", { class: "spacer" }), opts.extra] : null);
+    if (fs) {
+      const exitFs = h("button", { class: "btn small ghost", type: "button", onclick: () => toggleFs(stage) }, "Exit full screen");
+      stage.append(h("div", { class: "fs-ctrl" }, paced ? speedSeg() : null, exitFs));
+    }
+    const ctrlBits = [];
+    if (paced) ctrlBits.push(h("span", { class: "ctrl-label", text: "Speed" }), speedSeg());
+    if (fs) ctrlBits.push(h("button", { class: "btn small ghost fs-btn", type: "button", onclick: () => toggleFs(stage) }, svg(ICON.fs), "Full screen"));
+    if (opts.extra) ctrlBits.push(h("span", { class: "spacer" }), opts.extra);
+    const ctrl = ctrlBits.length ? h("div", { class: "ctrl" }, ...ctrlBits) : null;
     return { wrap: h("div", { class: "player" }, stage, ctrl), video, canvas, stage };
   }
   // Let go of a video before its element goes away. Chrome keeps asking for the rest of a removed
@@ -391,24 +402,23 @@
 
   // ---------------------------------------------------------------- steps of the flow
   const STEPS = [
-    { n: 1, name: "Video", done: (r) => !!(r.ready && r.ready.clip) },
-    { n: 2, name: "Skill", done: (r) => !!(r.title || "").trim() },
-    { n: 3, name: "Consent", done: (r) => !!(r.consent_confirmed && r.checks && r.checks.owned && r.checks.no_private) },
-    { n: 4, name: "Hands", done: (r) => !!(r.ready && r.ready.hands) },
-    { n: 5, name: "Steps", done: (r) => !!(r.ready && r.ready.steps && r.ready.steps_total > 0 && r.ready.approved === r.ready.steps_total) },
-    { n: 6, name: "Ready", done: (r) => !!r.active },
-    { n: 7, name: "Reaction", done: (r) => !!r.reaction || (r.thanks || []).length > 0 },
+    { n: 1, name: "Video", done: (r) => !!(r.ready && r.ready.clip) && !!(r.title || "").trim() },
+    { n: 2, name: "Consent", done: (r) => !!(r.consent_confirmed && r.checks && r.checks.owned && r.checks.no_private) },
+    { n: 3, name: "Hands", done: (r) => !!(r.ready && r.ready.hands) },
+    { n: 4, name: "Steps", done: (r) => !!(r.ready && r.ready.steps && r.ready.steps_total > 0 && r.ready.approved === r.ready.steps_total) },
+    { n: 5, name: "Ready", done: (r) => !!r.active },
   ];
   function firstNeeded(r) {
-    const st = STEPS.find((s) => s.n <= 5 && !s.done(r));
-    return st ? st.n : 6;
+    const last = STEPS.length;
+    const st = STEPS.find((s) => s.n < last && !s.done(r));
+    return st ? st.n : last;
   }
 
   function statusLine(r) {
     const j = r.job;
     if (j && j.state === "running") return `${JOB_LABEL[j.kind] || "Working"}${j.progress != null ? ` ${pct(j.progress)}` : ""}`;
     const rd = r.ready || {};
-    if (!rd.clip) return r.upload ? "Needs the part cut" : "Needs a video";
+    if (!rd.clip) return r.upload || r.is_original ? "Video added" : "Needs a video";
     if (!rd.consent) return "Needs consent";
     if (!rd.steps) return "Needs steps";
     if (rd.steps_total && rd.approved < rd.steps_total) return `Steps approved: ${rd.approved} of ${rd.steps_total}`;
@@ -423,18 +433,23 @@
     renderRail();
     renderStep();
     renderPassport();
-    const f = S.list && S.list.free_bytes;
-    $("free").textContent = f ? `${fmtBytes(f)} free on this laptop.` : "";
+    const freeEl = $("free");
+    if (freeEl) {
+      const f = S.list && S.list.free_bytes;
+      freeEl.textContent = f ? `${fmtBytes(f)} free on this laptop.` : "";
+    }
   }
 
   function renderList() {
+    const box = $("rec-list");
+    if (!box) return;
     const recs = (S.list && S.list.recordings) || [];
     const key = JSON.stringify([S.selId, recs.map((r) => [r.id, r.title, r.poster_url, r.active, statusLine(r)])]);
     if (key === S.lastKeys.list) return;
     S.lastKeys.list = key;
-    const box = $("rec-list");
     box.textContent = "";
-    $("btn-new").classList.toggle("ghost", S.selId !== null);
+    const btnNew = $("btn-new");
+    if (btnNew) btnNew.classList.toggle("ghost", S.selId !== null);
     for (const r of recs) {
       const busy = r.job && r.job.state === "running";
       box.append(h("button", {
@@ -449,19 +464,19 @@
     }
   }
 
-  const JOB_STEP = { preview: 1, clip: 1, hands: 4, draft: 5, reaction: 7, thanks: 7 };
+  const JOB_STEP = { preview: 1, clip: 1, hands: 3, draft: 4 };
   function railSub(st, r, done) {
+    const last = STEPS.length;
     if (!r) return st.n === 1 ? "Start here" : "";
     const j = r.job;
     if (j && j.state === "running" && JOB_STEP[j.kind] === st.n) return j.progress != null ? `Working ${pct(j.progress)}` : "Working";
     if (j && j.state === "failed" && JOB_STEP[j.kind] === st.n) return "Failed, see below";
-    if (done) return st.n === 6 ? "In the demo" : "Done";
+    if (done) return st.n === last ? "In the demo" : "Done";
     const rd = r.ready || {};
-    if (st.n === 1 && r.upload && !rd.clip) return "Cut the part";
-    if (st.n === 3 && r.consent_confirmed) return "Two checks left";
-    if (st.n === 5 && rd.steps_total) return `${rd.approved || 0} of ${rd.steps_total} approved`;
-    if (st.n === 6) return rd.can_activate ? "Ready to use" : "Not yet";
-    if (st.n === 7) return "After a person passes";
+    if (st.n === 1 && !(r.title || "").trim()) return "Name the job";
+    if (st.n === 2 && r.consent_confirmed) return "Two checks left";
+    if (st.n === 4 && rd.steps_total) return `${rd.approved || 0} of ${rd.steps_total} approved`;
+    if (st.n === last) return rd.can_activate ? "Ready to use" : "Not yet";
     return "To do";
   }
 
@@ -506,13 +521,11 @@
 
   function howItWorks() {
     const items = [
-      ["Video", "Upload his first-person video and cut the part to teach."],
-      ["Skill", "Name the job in plain words."],
+      ["Video", "Upload his first-person video and name the job."],
       ["Consent", "Record his four answers, from a signed form in his language."],
       ["Hands", "Find his hands in every frame, on this laptop."],
       ["Steps", "Write the lesson, or let AI draft it if he said yes. A person approves every step."],
       ["Ready", "Put it in the demo."],
-      ["Reaction", "The learner thanks him, and his reaction comes back."],
     ];
     return [
       h("div", { class: "pp-kicker", text: "How it works" }),
@@ -528,6 +541,7 @@
 
   function renderPassport() {
     const box = $("passport");
+    if (!box) return;
     const r = S.rec;
     const key = JSON.stringify(r
       ? [r.id, r.title, r.poster_url, r.clip_duration_s, r.upload && [r.upload.width, r.upload.height], r.trim, r.consent, r.worker, r.checks,
@@ -629,9 +643,9 @@
   function renderNav() {
     const n = S.rec ? S.step : 1;
     $("btn-back").disabled = n <= 1;
-    $("btn-next").disabled = !S.rec || n >= 7;
-    $("btn-next").textContent = n >= 7 || !S.rec ? "Next" : `Next: ${STEPS[n].name}`;
-    if (!$("nav-note").dataset.msg) $("nav-note").textContent = S.rec ? `Step ${n} of 7` : "";
+    $("btn-next").disabled = !S.rec || n >= STEPS.length;
+    $("btn-next").textContent = n >= STEPS.length || !S.rec ? "Next" : `Next: ${STEPS[n].name}`;
+    if (!$("nav-note").dataset.msg) $("nav-note").textContent = S.rec ? `Step ${n} of ${STEPS.length}` : "";
   }
   function navNote(text) {
     const el = $("nav-note");
@@ -658,7 +672,7 @@
       card.textContent = "";
       current = { shape, inst: view(card, rec) || {} };
       const who = !rec ? "New recording" : rec.is_original ? "Demo recording" : (rec.title || "Untitled");
-      card.prepend(h("div", { class: "eyebrow" }, h("b", { text: `Step ${n} of 7` }), h("span", { text: who })));
+      card.prepend(h("div", { class: "eyebrow" }, h("b", { text: `Step ${n} of ${STEPS.length}` }), h("span", { text: who })));
     }
     if (current.inst.update) current.inst.update(rec);
     renderNav();
@@ -676,7 +690,7 @@
 
   function select(id, step) {
     if (id !== S.selId && S.stepsDirty) {
-      navNote("Save or discard your step changes first, on step 5.");
+      navNote("Save or discard your step changes first, on step 4.");
       return;
     }
     blurActive();
@@ -691,7 +705,7 @@
   function go(n) {
     if (!S.rec && n !== 1) return;
     blurActive();
-    S.step = Math.max(1, Math.min(7, n));
+    S.step = Math.max(1, Math.min(STEPS.length, n));
     updateHash();
     renderRail();
     renderStep();
@@ -724,6 +738,19 @@
         });
       S.uploading = null;
       mergeRec(rec);
+      const draft = (S.draftTitle || "").trim().slice(0, 120);
+      if (draft) {
+        try {
+          mergeRec(await api("PUT", `/api/rec/${encodeURIComponent(rec.id)}`, { title: draft }));
+          S.draftTitle = "";
+        } catch (e) { /* the video is in; the title can be set again on this step */ }
+      }
+      if (S.trainerId) {
+        const named = S.rec && S.rec.id === rec.id ? S.rec : rec;
+        const fromFile = (named.upload && named.upload.name || "").replace(/\.[^.]+$/, "").trim();
+        const title = ((named.title || "").trim() || fromFile || "New session").slice(0, 80);
+        api("POST", "/api/sessions", { title, trainer_id: S.trainerId, recording_id: rec.id }).catch(() => {});
+      }
       if (S.selId === null) select(rec.id, 1);
       else navNote("The new video is uploaded. Find it in the list.");
     } catch (e) {
@@ -733,9 +760,26 @@
     }
   }
 
+  function titleEditor(rec) {
+    const live = !!(rec && rec.id);
+    const input = h("input", { type: "text", maxlength: "120", value: live ? (rec.title || "") : (S.draftTitle || ""), id: "title",
+      placeholder: "What is done during the record", "aria-label": "What is done during the record" });
+    const saved = h("span", { class: "saved" });
+    const err = h("p", { class: "err", id: "title-err" });
+    const block = h("div", { class: "section" },
+      h("h3", { text: "Title" }),
+      h("label", { class: "field", style: "max-width: 760px" }, input),
+      saved, err);
+    if (live) textSaver(input, "title", (v) => ({ title: v.trim() }), saved, err);
+    else input.addEventListener("input", () => { S.draftTitle = input.value; });
+    return { block, update(r) { if (live) setIfIdle(input, "title", (r && r.title) || ""); } };
+  }
+
   function viewUpload(card) {
+    const title = titleEditor(null);
     card.append(h("h2", { text: "Add a work video" }),
-      h("p", { class: "lede", text: "Upload a first-person video of a skilled worker doing one job. Then you pick the part to teach, record his consent, and write the steps." }));
+      h("p", { class: "lede", text: "Name the job, then upload a first-person video of a skilled worker doing it." }),
+      title.block);
     const limits = h("div", { class: "drop-limits" });
     const drop = h("div", { class: "drop", tabindex: "0", role: "button", "aria-label": "Choose a work video", id: "drop-video" },
       svg(ICON.upload),
@@ -764,119 +808,39 @@
     };
   }
 
+  const clipAsked = new Set();
+  function clipFits(rec) {
+    const dur = rec && rec.upload && Number(rec.upload.duration_s);
+    const lim = (S.list && S.list.limits) || {};
+    const min = lim.clip_min_s == null ? 5 : lim.clip_min_s;
+    const max = lim.clip_max_s == null ? 120 : lim.clip_max_s;
+    return isFinite(dur) && dur >= min - 0.05 && dur <= max + 0.05;
+  }
+  // The whole upload is the recording. Later steps read clip.mp4, so a new video
+  // is prepared in full, with no trim and no stereo crop.
+  function keepWholeVideo(rec) {
+    if (!rec || rec.is_original || rec.clip_url || !rec.source_url || !clipFits(rec)) return;
+    if (rec.job && rec.job.state === "running") return;
+    if (clipAsked.has(rec.id)) return;
+    clipAsked.add(rec.id);
+    api("POST", `/api/rec/${encodeURIComponent(rec.id)}/clip`, {
+      start: 0, end: rec.upload.duration_s, stereo_left: false,
+    }).then(mergeRec).catch(() => { clipAsked.delete(rec.id); });
+  }
+
   function viewVideo(card, rec) {
     if (!rec) return viewUpload(card);
-    card.append(h("h2", { text: "Video" }));
-    if (rec.is_original || !rec.upload) {
-      card.append(h("p", { class: "lede", text: "Prepared demo clip, cut earlier from a longer work session." }));
-      if (rec.clip_url) card.append(player(rec.clip_url).wrap);
-      card.append(h("p", { class: "meta", style: "margin-top: 10px", text: rec.clip_duration_s ? `${fmtLen(rec.clip_duration_s)} long.` : "" }));
-      return {};
-    }
-    const u = rec.upload;
-    const lim = S.list.limits;
-    card.append(
-      h("p", { class: "lede", text: "Pick the part a beginner should copy: one job, start to finish." }),
-      h("p", { class: "meta", text: `${u.name}, ${fmtBytes(u.bytes)}, ${fmtLen(u.duration_s)} long, ${u.width} x ${u.height}${u.codec ? `, ${u.codec}` : ""}.` }));
-    let t = S.trim[rec.id];
-    if (!t) {
-      t = S.trim[rec.id] = rec.trim
-        ? { start: rec.trim.start, end: rec.trim.end, stereo: !!rec.trim.stereo_left }
-        : { start: 0, end: round1(Math.min(u.duration_s, 60, lim.clip_max_s)), stereo: u.height > 0 && u.width / u.height >= 2.4 };
-    }
-    const prog = progress();
-    const err = h("p", { class: "err", id: "cut-err" });
-    const sec = h("div", { class: "section" }, h("h3", { text: "Pick the part to teach" }));
-    card.append(sec);
-    const startIn = h("input", { class: "time", type: "text", value: fmt(t.start), "aria-label": "Start time", id: "trim-start" });
-    const endIn = h("input", { class: "time", type: "text", value: fmt(t.end), "aria-label": "End time", id: "trim-end" });
-    const len = h("p", { class: "length", id: "trim-length" });
-    const stereo = h("input", { type: "checkbox", checked: t.stereo, id: "trim-stereo" });
-    const cutBtn = h("button", { class: "btn", type: "button", id: "btn-cut" }, "Cut this part");
-    const busy = () => !!(S.rec && S.rec.job && S.rec.job.state === "running");
-    if (rec.source_url) {
-      const src = player(rec.source_url);
-      sec.append(src.wrap, h("div", { class: "trim" },
-        h("div", { class: "row" },
-          h("button", { class: "btn ghost", type: "button", onclick: () => { t.start = round1(src.video.currentTime); sync(); } }, "Start here"),
-          h("button", { class: "btn ghost", type: "button", onclick: () => { t.end = round1(src.video.currentTime); sync(); } }, "End here"),
-          h("label", { class: "row" }, h("span", { class: "label", text: "From" }), startIn),
-          h("label", { class: "row" }, h("span", { class: "label", text: "to" }), endIn)),
-        len,
-        h("label", { class: "check" }, stereo, h("span", { text: "Side by side stereo video: keep the left view" })),
-        h("div", { class: "row" }, cutBtn,
-          rec.trim ? h("span", { class: "hint", text: "Cutting again replaces the clip and clears the hand tracking." }) : null)));
-    } else {
-      sec.append(h("p", { class: "why", text: "Making a preview first, so you can pick the part." }));
-    }
-    sec.append(prog.wrap, err);
-    if (rec.clip_url) {
-      const cs = h("div", { class: "section" }, h("h3", { text: "The cut clip" }));
-      cs.append(player(rec.clip_url).wrap);
-      cs.append(h("p", { class: "meta", style: "margin-top: 10px", text: rec.trim
-        ? `${fmtLen(rec.clip_duration_s)} long, from ${fmt(rec.trim.start)} to ${fmt(rec.trim.end)}${rec.trim.stereo_left ? ", left view" : ""}.`
-        : `${fmtLen(rec.clip_duration_s)} long.` }));
-      card.append(cs);
-    }
-    function check() {
-      const L = t.end - t.start;
-      const ok = isFinite(L) && L >= lim.clip_min_s && L <= lim.clip_max_s && t.start >= 0 && t.end <= u.duration_s + 0.05;
-      len.textContent = "";
-      len.append("Part length ", h("b", { text: isFinite(L) && L > 0 ? fmtLen(L) : "not set" }),
-        `. Allowed ${fmtLen(lim.clip_min_s)} to ${fmtLen(lim.clip_max_s)}.`);
-      len.classList.toggle("bad", !ok);
-      cutBtn.disabled = !ok || busy();
-      return ok;
-    }
-    function sync() {
-      startIn.value = fmt(t.start);
-      endIn.value = fmt(t.end);
-      startIn.classList.remove("bad");
-      endIn.classList.remove("bad");
-      check();
-    }
-    function onTime(input, key) {
-      const v = parseTime(input.value);
-      if (!isFinite(v)) { input.classList.add("bad"); return; }
-      t[key] = round1(Math.min(Math.max(0, v), u.duration_s));
-      sync();
-    }
-    startIn.addEventListener("change", () => onTime(startIn, "start"));
-    endIn.addEventListener("change", () => onTime(endIn, "end"));
-    for (const i of [startIn, endIn]) i.addEventListener("keydown", (e) => { if (e.key === "Enter") i.blur(); });
-    stereo.addEventListener("change", () => { t.stereo = stereo.checked; });
-    cutBtn.addEventListener("click", async () => {
-      if (!check()) return;
-      err.textContent = "";
-      cutBtn.disabled = true;
-      try {
-        mergeRec(await api("POST", `/api/rec/${encodeURIComponent(rec.id)}/clip`, { start: t.start, end: t.end, stereo_left: t.stereo }));
-      } catch (e) {
-        err.textContent = e.message;
-      } finally {
-        check();
-      }
-    });
-    check();
-    return { update(r) { showJob(prog, err, r, ["preview", "clip"]); check(); } };
+    const title = titleEditor(rec);
+    card.append(h("h2", { text: "Video" }), title.block);
+    const url = rec.source_url || rec.clip_url;
+    if (url) card.append(player(url, { speed: false, fullscreen: false }).wrap);
+    else card.append(h("p", { class: "meta", text: "Preparing the video." }));
+    keepWholeVideo(rec);
+    return { update(r) { title.update(r); } };
   }
-  viewVideo.shape = (rec) => (rec ? `${!!rec.upload}|${rec.source_url}|${rec.clip_url}|${rec.is_original}|${JSON.stringify(rec.trim)}` : "new");
+  viewVideo.shape = (rec) => (rec ? `${!!rec.upload}|${rec.source_url}|${rec.clip_url}|${rec.is_original}` : "new");
 
-  // ---------------------------------------------------------------- 2 skill
-  function viewSkill(card, rec) {
-    card.append(h("h2", { text: "Skill" }),
-      h("p", { class: "lede", text: "Name the job in plain words. It becomes the lesson title." }));
-    const input = h("input", { type: "text", maxlength: "120", value: rec.title || "", id: "title",
-      placeholder: "For example: fit the contacts into a switch housing" });
-    const saved = h("span", { class: "saved" });
-    const err = h("p", { class: "err" });
-    card.append(h("label", { class: "field", style: "max-width: 760px" },
-      h("span", { class: "label", text: "What does he do in this video?" }), input), saved, err);
-    textSaver(input, "title", (v) => ({ title: v.trim() }), saved, err);
-    return { update(r) { setIfIdle(input, "title", r.title || ""); } };
-  }
-
-  // ---------------------------------------------------------------- 3 consent
+  // ---------------------------------------------------------------- 2 consent
   const QUESTIONS = [
     ["people", "Use his video to teach people"],
     ["ai", "Send pictures from it to an AI service to draft the steps"],
@@ -990,7 +954,7 @@
     };
   }
 
-  // ---------------------------------------------------------------- 4 hands
+  // ---------------------------------------------------------------- 3 hands
   function viewHands(card, rec) {
     card.append(h("h2", { text: "Hands" }),
       h("p", { class: "lede", text: "MueKru finds his two hands in every frame, so the lesson and the robot side can follow them." }));
@@ -1049,7 +1013,7 @@
         } else {
           result.textContent = r.clip_url ? "Not run yet." : "";
         }
-        meta.textContent = !r.clip_url ? "Cut the clip first, on step 1."
+        meta.textContent = !r.clip_url ? "The video is not ready yet."
           : r.has_3d ? "3D hand joints from the stereo cameras are ready too."
             : "2D hands only. 3D hands need the stereo cameras and their calibration.";
         loadHands(r);
@@ -1059,7 +1023,7 @@
   }
   viewHands.shape = (rec) => (rec ? String(rec.clip_url) : "");
 
-  // ---------------------------------------------------------------- 5 steps
+  // ---------------------------------------------------------------- 4 steps
   function viewSteps(card, rec) {
     card.append(h("h2", { text: "Steps" }),
       h("p", { class: "lede", text: "4 to 6 short steps a beginner can copy. AI can draft them, and a person checks and approves every step." }));
@@ -1082,7 +1046,7 @@
       const running = !!(r.job && r.job.state === "running");
       dtext.textContent = r.clip_url
         ? `Sends ${d.frames || 0} pictures from this clip, 2 a second, to an outside AI service. It sends back 4 to 6 steps in English and Thai. About $${(d.cost_usd || 0).toFixed(2)}.`
-        : "Cut the clip first, on step 1.";
+        : "The video is not ready yet.";
       dwhy.hidden = !!d.allowed;
       dwhy.textContent = d.allowed ? "" : (d.why_not ? `Not allowed yet: ${d.why_not}` : "Not allowed yet.");
       agreeRow.hidden = !d.allowed;
@@ -1300,7 +1264,7 @@
   }
   viewSteps.shape = (rec) => (rec ? String(rec.clip_url) : "");
 
-  // ---------------------------------------------------------------- 6 ready
+  // ---------------------------------------------------------------- 5 ready
   async function activate(id, btn, err) {
     err.textContent = "";
     btn.disabled = true;
@@ -1319,7 +1283,7 @@
     card.append(h("h2", { text: "Ready" }),
       h("p", { class: "lede", text: rec.active ? "This recording is in the demo." : "Check everything, then put it in the demo." }));
     const items = [
-      [rd.clip, "Clip cut"],
+      [rd.clip, "Video"],
       [rd.steps, rd.steps_total ? `Steps written: ${rd.steps_total}` : "Steps written"],
       [rd.steps_total > 0 && rd.approved === rd.steps_total, `Steps approved by a person: ${rd.approved || 0} of ${rd.steps_total || 0}`],
       [rd.hands, "Hands found"],
@@ -1380,243 +1344,17 @@
   }
   viewReady.shape = (rec) => (rec ? JSON.stringify([rec.ready, rec.consent, rec.worker, rec.active, rec.is_original]) : "");
 
-  // ---------------------------------------------------------------- 7 reaction
-  function viewReaction(card, rec) {
-    card.append(h("h2", { text: "Reaction" }),
-      h("p", { class: "lede", text: "Close the loop. The learner thanks him, and his reaction comes back to the demo." }));
-
-    // a) thank the worker
-    const ok = h("input", { type: "checkbox", id: "thanks-ok" });
-    const camVideo = h("video", { class: "live", muted: true, playsinline: true, autoplay: true });
-    const cam = h("div", { class: "cam", hidden: true }, h("div", { class: "stage" }, camVideo));
-    const take = h("div", { class: "cam", hidden: true, id: "thanks-take" });
-    const onBtn = h("button", { class: "btn ghost", type: "button", id: "btn-cam-on" }, svg(ICON.camera), "Turn on the camera");
-    const recBtn = h("button", { class: "btn", type: "button", id: "btn-rec", hidden: true }, "Record");
-    const stopBtn = h("button", { class: "btn", type: "button", id: "btn-stop", hidden: true }, "Stop");
-    const saveBtn = h("button", { class: "btn", type: "button", id: "btn-save-thanks", hidden: true }, "Save this clip");
-    const againBtn = h("button", { class: "btn ghost", type: "button", hidden: true }, "Record again");
-    const offBtn = h("button", { class: "btn ghost", type: "button", id: "btn-cam-off", hidden: true }, "Turn off the camera");
-    const count = h("span", { class: "countdown" });
-    const tprog = progress();
-    const terr = h("p", { class: "err", id: "thanks-err" });
-    const tlist = h("ul", { class: "clips", id: "thanks-list" });
-    card.append(h("div", { class: "section" }, h("div", { class: "box" },
-      h("h3", { text: "Thank the worker" }),
-      h("p", { text: "After a learner passes, record a short thank you from them. 30 seconds at most." }),
-      h("label", { class: "check" }, ok, h("span", { text: "The learner agrees to be filmed and for this clip to go to the worker." })),
-      cam, take,
-      h("div", { class: "row", style: "margin-top: 12px" }, onBtn, recBtn, stopBtn, saveBtn, againBtn, offBtn, count),
-      tprog.wrap, terr,
-      h("p", { class: "hint", text: "Send this to your field team. They show it to him and film his reaction." }),
-      tlist)));
-
-    let stream = null;
-    let mr = null;
-    let chunks = [];
-    let blob = null;
-    let timer = 0;
-    let uploadingThanks = false;
-    function camState() {
-      const on = !!stream;
-      const recording = !!(mr && mr.state === "recording");
-      onBtn.hidden = on || !!blob;
-      onBtn.disabled = !ok.checked;
-      recBtn.hidden = !on || recording || !!blob;
-      recBtn.disabled = !ok.checked;
-      stopBtn.hidden = !recording;
-      saveBtn.hidden = !blob || recording;
-      saveBtn.disabled = !ok.checked || uploadingThanks;
-      againBtn.hidden = !blob || recording;
-      offBtn.hidden = !on || recording;
-      cam.hidden = !on || !!blob;
-      take.hidden = !blob;
-    }
-    function stopCam() {
-      if (mr && mr.state === "recording") mr.stop();
-      if (stream) stream.getTracks().forEach((t) => t.stop());
-      stream = null;
-      camVideo.srcObject = null;
-      clearInterval(timer);
-      count.textContent = "";
-      camState();
-    }
-    ok.addEventListener("change", camState);
-    onBtn.addEventListener("click", async () => {
-      terr.textContent = "";
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { terr.textContent = "This browser cannot use the camera here."; return; }
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: true });
-        camVideo.srcObject = stream;
-        camVideo.play().catch(() => {});
-      } catch (e) {
-        stream = null;
-        terr.textContent = `Could not open the camera: ${e.message || e.name}`;
-      }
-      camState();
-    });
-    offBtn.addEventListener("click", stopCam);
-    recBtn.addEventListener("click", () => {
-      if (!stream || !ok.checked) return;
-      const mime = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"]
-        .find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m));
-      if (!mime) { terr.textContent = "This browser cannot record video."; return; }
-      terr.textContent = "";
-      chunks = [];
-      blob = null;
-      mr = new MediaRecorder(stream, { mimeType: mime });
-      mr.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
-      mr.onstop = () => {
-        clearInterval(timer);
-        count.textContent = "";
-        blob = new Blob(chunks, { type: "video/webm" });
-        take.textContent = "";
-        const v = h("video", { src: URL.createObjectURL(blob), controls: true, playsinline: true });
-        take.append(h("div", { class: "stage" }, v));
-        camState();
-      };
-      mr.start(250);
-      const tEnd = Date.now() + 30000;
-      timer = setInterval(() => {
-        const left = Math.max(0, Math.ceil((tEnd - Date.now()) / 1000));
-        count.textContent = `${fmtLen(left)} left`;
-        if (left <= 0 && mr && mr.state === "recording") mr.stop();
-      }, 200);
-      camState();
-    });
-    stopBtn.addEventListener("click", () => { if (mr && mr.state === "recording") mr.stop(); });
-    againBtn.addEventListener("click", () => { blob = null; take.textContent = ""; camState(); });
-    saveBtn.addEventListener("click", async () => {
-      if (!blob || !ok.checked) return;
-      terr.textContent = "";
-      uploadingThanks = true;
-      camState();
-      try {
-        const r = await sendFile(`/api/rec/${encodeURIComponent(rec.id)}/thanks?name=thanks.webm&learner_ok=1`, blob, "video/webm",
-          (p) => tprog.set(p, `Uploading ${pct(p)}`));
-        tprog.hide();
-        blob = null;
-        take.textContent = "";
-        mergeRec(r);
-      } catch (e) {
-        tprog.hide();
-        terr.textContent = e.message;
-      } finally {
-        uploadingThanks = false;
-        camState();
-      }
-    });
-
-    let thanksKey = null;
-    function renderThanks(r) {
-      const key = JSON.stringify(r.thanks || []);
-      if (key === thanksKey) return;
-      thanksKey = key;
-      tlist.textContent = "";
-      for (const t of r.thanks || []) {
-        const v = h("video", { src: t.url, controls: true, playsinline: true, preload: "metadata" });
-        v.addEventListener("loadedmetadata", () => applyRate(v));
-        const del = h("button", { class: "btn small danger", type: "button" }, "Remove");
-        twoClick(del, "Remove for good?", async () => {
-          try { mergeRec(await api("POST", `/api/rec/${encodeURIComponent(r.id)}/thanks/delete`, { n: t.n })); } catch (e) { terr.textContent = e.message; }
-        });
-        tlist.append(h("li", {}, v, h("div", { class: "clip-meta" },
-          h("b", { text: `Thank you ${t.n}` }),
-          h("span", { class: "meta", text: `${fmtLen(t.duration_s)} long, ${fmtWhen(t.at)}` }),
-          h("div", { class: "row" },
-            h("a", { class: "btn small ghost", href: t.url, download: `muekru-thank-you-${t.n}.webm` }, "Download"),
-            del))));
-      }
-    }
-
-    // b) his reaction
-    const rbody = h("div", { id: "reaction-body" });
-    const rprog = progress();
-    const rerr = h("p", { class: "err", id: "reaction-err" });
-    card.append(h("div", { class: "section" }, h("div", { class: "box" }, h("h3", { text: "His reaction" }), rbody, rprog.wrap, rerr)));
-    let reactUploading = false;
-    async function uploadReaction(id, file, face) {
-      if (reactUploading) return;
-      rerr.textContent = "";
-      reactUploading = true;
-      try {
-        const r = await sendFile(`/api/rec/${encodeURIComponent(id)}/reaction?name=${encodeURIComponent(file.name)}&face=${face}`,
-          file, file.type || "application/octet-stream", (p) => rprog.set(p, `Uploading ${pct(p)}`));
-        rprog.hide();
-        mergeRec(r);
-      } catch (e) {
-        rprog.hide();
-        rerr.textContent = e.message;
-      } finally {
-        reactUploading = false;
-      }
-    }
-    let reactKey = null;
-    function renderReaction(r) {
-      const faceYes = (r.consent || {}).face === "yes";
-      const key = JSON.stringify([r.reaction, faceYes]);
-      if (key === reactKey) return;
-      reactKey = key;
-      releaseMedia(rbody);
-      rbody.textContent = "";
-      S.onReactionFile = null;
-      if (r.reaction) {
-        const pl = player(r.reaction.url);
-        pl.wrap.classList.add("reaction-player");
-        const del = h("button", { class: "btn danger", type: "button", id: "btn-reaction-remove" }, "Remove");
-        twoClick(del, "Remove for good?", async () => {
-          releaseMedia(pl.wrap); // before the server deletes the file
-          try { mergeRec(await api("POST", `/api/rec/${encodeURIComponent(r.id)}/reaction/delete`, {})); }
-          catch (e) { rerr.textContent = e.message; reactKey = null; renderReaction(S.rec || r); }
-        });
-        rbody.append(pl.wrap,
-          h("p", { class: "hint", text: "It plays on the Thanks screen when this recording is in the demo." }),
-          h("div", { class: "row", style: "margin-top: 10px" }, del));
-        return;
-      }
-      rbody.append(h("p", { text: "When the field team sends his reaction video, add it here. It plays on the Thanks screen when this recording is in the demo." }));
-      let noFace = null;
-      if (!faceYes) {
-        noFace = h("input", { type: "checkbox", id: "reaction-noface" });
-        rbody.append(h("p", { class: "why", text: "He has not agreed to show his face." }),
-          h("label", { class: "check" }, noFace, h("span", { text: "His face is not in it (only hands or voice)" })));
-      }
-      const drop = h("div", { class: "drop small", tabindex: "0", role: "button", "aria-label": "Choose his reaction video", id: "drop-reaction" },
-        svg(ICON.upload),
-        h("div", { class: "drop-title", text: "Choose his reaction video" }),
-        h("div", { class: "drop-note", text: "Stays on this laptop." }));
-      const sync = () => drop.classList.toggle("disabled", !!(noFace && !noFace.checked));
-      if (noFace) noFace.addEventListener("change", sync);
-      sync();
-      S.onReactionFile = (file) => {
-        if (noFace && !noFace.checked) { rerr.textContent = "Tick the box first: his face is not in it."; return; }
-        uploadReaction(r.id, file, faceYes ? "yes" : "no_face");
-      };
-      wireDrop(drop, (f) => S.onReactionFile && S.onReactionFile(f), $("file-reaction"));
-      rbody.append(drop);
-    }
-
-    camState();
-    return {
-      update(r) {
-        if (!uploadingThanks) showJob(tprog, terr, r, ["thanks"]);
-        if (!reactUploading) showJob(rprog, rerr, r, ["reaction"]);
-        renderThanks(r);
-        renderReaction(r);
-      },
-      leave() { stopCam(); S.onReactionFile = null; },
-    };
-  }
-
-  const VIEWS = { 1: viewVideo, 2: viewSkill, 3: viewConsent, 4: viewHands, 5: viewSteps, 6: viewReady, 7: viewReaction };
+  const VIEWS = { 1: viewVideo, 2: viewConsent, 3: viewHands, 4: viewSteps, 5: viewReady };
 
   // ---------------------------------------------------------------- page wiring
-  $("btn-new").addEventListener("click", () => select(null, 1));
+  const btnNew = $("btn-new");
+  if (btnNew) btnNew.addEventListener("click", () => select(null, 1));
   document.querySelectorAll(".screens a[data-screen]").forEach((a) => a.addEventListener("click", async (e) => {
     e.preventDefault();
     try {
       await fetch("/api/screen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ screen: Number(a.dataset.screen) }) });
     } catch (err) { /* the app opens on its current screen */ }
-    location.href = "/";
+    location.href = "/lesson";
   }));
   $("btn-back").addEventListener("click", () => go(S.step - 1));
   $("btn-next").addEventListener("click", () => go(S.step + 1));
@@ -1625,11 +1363,6 @@
     e.target.value = "";
     if (f) startUpload(f);
   });
-  $("file-reaction").addEventListener("change", (e) => {
-    const f = e.target.files && e.target.files[0];
-    e.target.value = "";
-    if (f && S.onReactionFile) S.onReactionFile(f);
-  });
   // a file dropped outside a drop zone must not open in the tab
   window.addEventListener("dragover", (e) => e.preventDefault());
   window.addEventListener("drop", (e) => e.preventDefault());
@@ -1637,7 +1370,7 @@
     if (e.key !== "Escape" || document.fullscreenElement) return;
     const t = e.target;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) { t.blur(); return; }
-    location.href = "/";
+    location.href = "/lesson";
   });
   window.addEventListener("beforeunload", (e) => {
     if (S.stepsDirty || S.uploading) { e.preventDefault(); e.returnValue = ""; }
@@ -1648,7 +1381,7 @@
     const p = new URLSearchParams(location.hash.slice(1));
     if (p.has("rec")) {
       S.selId = p.get("rec");
-      S.step = Math.max(1, Math.min(7, Number(p.get("step")) || 1));
+      S.step = Math.max(1, Math.min(STEPS.length, Number(p.get("step")) || 1));
     }
   })();
 

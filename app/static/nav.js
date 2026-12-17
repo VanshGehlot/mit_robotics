@@ -14,7 +14,7 @@ window.MueKruNav = (() => {
   ];
   const byN = (n) => ORDER.find((o) => o.n === n) || null;
   const ofScreen = (screen) => (ORDER.find((o) => o.screen === screen) || ORDER[0]).n;
-  const onApp = () => location.pathname === "/" || location.pathname === "/index.html";
+  const onApp = () => location.pathname === "/lesson";
   const api = {
     ORDER, byN, ofScreen,
     // the app sets this so a screen change shows at once instead of on the next poll
@@ -27,7 +27,7 @@ window.MueKruNav = (() => {
       try {
         await fetch("/api/screen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ screen: o.screen }) });
       } catch (e) { /* the app still opens */ }
-      if (!onApp()) location.href = "/";
+      if (!onApp()) location.href = "/lesson";
     },
   };
   document.addEventListener("keydown", (e) => {
