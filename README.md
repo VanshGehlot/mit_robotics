@@ -121,6 +121,16 @@ Finding hands in your own video needs a few extra packages (`mediapipe`, `opencv
 
 Other keys: `L` language, `P` read aloud, `Z` full size video, `,` and `.` speed, `C` robot permission, `O` add a recording, `E` learner tests, `Shift R` reset, `H` help. A clicker's Page Down follows screens 1 to 6.
 
+## Room devices (Wi-Fi camera and Wio Terminal)
+
+A small camera over the trainee's table and a Wio Terminal beside them. The trainer's page, `/devices`, shows the teacher's clip beside the trainee's live picture. The laptop finds the trainee's hands in that picture and compares them with the teacher's in the same step. When something is off for a few seconds, the Wio beeps and says so in one line. The trainer can also send a line with one click.
+
+```bash
+./scripts/station.sh      # the app plus the devices; prints this laptop's Wi-Fi address
+```
+
+It never ticks a step or opens the robot side, saves no picture, and other machines on the Wi-Fi can only do the two device check-ins. Flashing, the full rule list and a no-hardware test are in [docs/devices.md](docs/devices.md).
+
 ## Honest limits
 
 We would rather tell you than have you find out.
@@ -147,6 +157,8 @@ The browser tests run Chrome behind a dead proxy, so nothing can leave the machi
 app/server.py          the server, the lock and every route (standard library only)
 app/recordings.py      upload, consent answers, jobs, switching recordings
 app/static/            the screens: lesson, robot lab, onboarding, learner tests
+app/station.py         the app plus the room devices (app/devices.py, app/live_worker.py)
+firmware/              sketches for the Wi-Fi camera, the Wio Terminal and the wristband
 scripts/hands.py       2D hand points in a video
 scripts/hands3d.py     3D hand points from a calibrated stereo pair
 scripts/robot_twin.py  hand motion mapped to gripper poses
