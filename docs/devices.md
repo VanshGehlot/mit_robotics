@@ -46,7 +46,9 @@ If the laptop's address changes, change `SERVER_HOST` and flash again.
 | Camera feed lost. Check the camera. | no picture for 4 s |
 
 It waits 3 s after a step change, and each line stays quiet for a while after it spoke.
-The Wio's two top buttons send "I need help" (left) and "Done, please check" (right) to the trainer.
+The instruction view shows only the current instruction. Press **B** to open the Wi-Fi status page, which refreshes the connection details as the device polls. It shows the Wi-Fi connection, signal, IP address and server reachability. On that page, **A** retries Wi-Fi, **C** returns to the instruction, and **B** toggles between the two views. Reconnect is also attempted automatically after a Wi-Fi failure.
+
+On the instruction view, the two top buttons send "I need help" (left/C) and "Done, please check" (right/A) to the trainer.
 
 ## Rules it keeps
 

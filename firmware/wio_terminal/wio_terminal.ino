@@ -39,7 +39,12 @@ TFT_eSPI tft = TFT_eSPI();
 
 unsigned long lastPoll = 0;
 unsigned long lastReconnectAttempt = 0;
+unsigned long wifiConnectStarted = 0;
 bool serverOnline = false;
+bool wifiPage = false;
+bool manualReconnectRequested = false;
+bool wifiConnecting = false;
+unsigned long lastWifiPageDraw = 0;
 
 struct ScreenState {
   bool assigned = false;
@@ -61,143 +66,10 @@ bool hasShown = false;
 int lastBeepedAlert = 0;
 const char* pendingButton = "";   // "help" or "done", sent with the next poll
 bool keyAWasDown = false;
+bool keyBWasDown = false;
 bool keyCWasDown = false;
 
-// One sound for each kind of message. Short, so the next poll is not late.
-void beepFor(int level) {
-  if (level >= 3) {            // praise: one soft rising pair
-    tone(WIO_BUZZER, 880, 90);
-    delay(110);
-    tone(WIO_BUZZER, 1320, 140);
-    delay(150);
-  } else if (level == 2) {     // a problem: three short beeps
-    for (int i = 0; i < 3; i++) {
-      tone(WIO_BUZZER, 1500, 90);
-      delay(150);
-    }
-  } else {                     // a hint: two beeps
-    for (int i = 0; i < 2; i++) {
-      tone(WIO_BUZZER, 1100, 100);
-      delay(170);
-    }
-  }
-  noTone(WIO_BUZZER);
-}
-
-// The two buttons. A press is kept until the next poll takes it to the trainer.
-void readButtons() {
-  bool a = digitalRead(WIO_KEY_A) == LOW;
-  bool c = digitalRead(WIO_KEY_C) == LOW;
-  if (a && !keyAWasDown) {
-    pendingButton = "done";
-    tone(WIO_BUZZER, 1200, 60);
-  }
-  if (c && !keyCWasDown) {
-    pendingButton = "help";
-    tone(WIO_BUZZER, 700, 60);
-  }
-  keyAWasDown = a;
-  keyCWasDown = c;
-}
-
-void setup() {
-  Serial.begin(115200);
-  unsigned long t = millis();
-  while (!Serial && millis() - t < 3000) {
-    // wait for the USB serial port (max 3s)
-  }
-
-  Serial.println();
-  Serial.println("=== MueKru Wio Display ===");
-  Serial.printf("[cfg] SSID: '%s' (len %u), password len %u\n",
-                WIFI_SSID, (unsigned)strlen(WIFI_SSID), (unsigned)strlen(WIFI_PASSWORD));
-  Serial.printf("[cfg] server: http://%s:%d  device id: %s\n", SERVER_HOST, SERVER_PORT, DEVICE_ID);
-  Serial.println("[cfg] Serial Monitor must be 115200 baud");
-
-  pinMode(WIO_BUZZER, OUTPUT);
-  pinMode(WIO_KEY_A, INPUT_PULLUP);
-  pinMode(WIO_KEY_C, INPUT_PULLUP);
-  Serial.println("[init] buzzer and buttons ready");
-
-  tft.begin();
-  tft.setRotation(3);
-  tft.fillScreen(TFT_BLACK);
-  tft.setTextColor(TFT_WHITE, TFT_BLACK);
-  tft.setTextSize(2);
-  tft.drawString("MueKru", 10, 8);
-  tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
-  tft.setTextSize(1);
-  tft.drawString(String("Wi-Fi: ") + WIFI_SSID, 10, 36);
-  tft.drawString(String("Device: ") + DEVICE_ID, 10, 54);
-  Serial.println("[init] display ready");
-
-  if (connectWiFi()) {
-    Serial.println("[init] ready, waiting for first poll");
-  } else {
-    lastReconnectAttempt = millis();
-  }
-}
-
-void loop() {
-  if (WiFi.status() != WL_CONNECTED) {
-    if (millis() - lastReconnectAttempt > WIFI_RETRY_INTERVAL_MS) {
-      lastReconnectAttempt = millis();
-      Serial.println("[wifi] not connected - retrying");
-      connectWiFi();
-    }
-    return;
-  }
-
-  readButtons();
-
-  if (millis() - lastPoll >= POLL_INTERVAL_MS) {
-    lastPoll = millis();
-
-    ScreenState next;
-    bool ok = pollServer(next);
-    next.online = ok;
-    if (ok != serverOnline) {
-      serverOnline = ok;
-      Serial.printf("[http] server %s\n", ok ? "reachable" : "unreachable");
-    }
-
-    if (!ok) {
-      next = shown;        // keep the last known step on screen
-      next.online = false;
-    }
-
-    if (ok && next.assigned && hasShown && shown.assigned && next.step != shown.step) {
-      tone(WIO_BUZZER, 1000, 120);  // a short beep when the trainer moves the step
-    }
-    bool newAlert = ok && next.assigned && next.alertId != 0 && next.alert.length() > 0 &&
-                    next.alertId != lastBeepedAlert;
-
-    if (!hasShown || changed(next, shown)) {
-      shown = next;
-      hasShown = true;
-      drawScreen(shown);
-      if (newAlert) {            // draw first, then sound, so the eye and the ear agree
-        lastBeepedAlert = next.alertId;
-        Serial.printf("[alert] level %d: %s\n", next.alertLevel, next.alert.c_str());
-        beepFor(next.alertLevel);
-      }
-      if (ok) {
-        if (shown.assigned) {
-          Serial.printf("[step] %s | Step %d / %d | %s: %s\n", shown.action.c_str(),
-                        shown.step, shown.total, shown.trainee.c_str(), shown.description.c_str());
-        } else {
-          Serial.println("[step] not assigned to a trainee");
-        }
-      }
-    }
-  }
-}
-
-bool changed(const ScreenState& a, const ScreenState& b) {
-  return a.assigned != b.assigned || a.online != b.online || a.step != b.step || a.total != b.total ||
-         a.trainee != b.trainee || a.action != b.action || a.description != b.description ||
-         a.alertId != b.alertId || a.alert != b.alert || a.rehearsal != b.rehearsal;
-}
+void readButtons();
 
 // ---------------------------------------------------------------- Wi-Fi
 
@@ -348,6 +220,18 @@ bool connectWiFi() {
   return false;
 }
 
+// Start a reconnect without scanning or waiting for association to finish.
+// The main loop remains free to read buttons while rpcWiFi reconnects.
+void beginWiFiReconnect() {
+  lastReconnectAttempt = millis();
+  wifiConnectStarted = lastReconnectAttempt;
+  wifiConnecting = true;
+  Serial.println("[wifi] starting reconnect");
+  WiFi.mode(WIFI_STA);
+  WiFi.disconnect();
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+}
+
 // ---------------------------------------------------------------- HTTP + JSON
 
 // Position of the value after "key": in a JSON object, or -1.
@@ -445,6 +329,13 @@ bool pollServer(ScreenState& out) {
     }
     if (!client.connected()) break;
     if (millis() - lastData > HTTP_TIMEOUT_MS) break;
+
+    // The poll is synchronous, so keep sampling the physical keys while the
+    // server responds. Without this, a brief press can be missed for the full
+    // duration of a slow or stalled HTTP response.
+    readButtons();
+    if (wifiPage && millis() - lastWifiPageDraw >= 1000) drawWifiScreen();
+    delay(5);
   }
   client.stop();
 
@@ -526,6 +417,7 @@ void drawScreen(const ScreenState& s) {
     tft.drawString(s.online ? "Server online" : "Server offline", 160, 186);
     tft.setTextColor(TFT_DARKGREY, TFT_BLACK);
     tft.drawString(String("ID: ") + DEVICE_ID, 160, 208);
+    tft.drawString("B: Wi-Fi status", 160, 226);
     tft.setTextDatum(TL_DATUM);
     return;
   }
@@ -550,40 +442,224 @@ void drawScreen(const ScreenState& s) {
     tft.drawString(fitText(s.description, 304), 8, 204);
     tft.setTextColor(s.online ? TFT_GREEN : TFT_RED, TFT_BLACK);
     tft.drawString(s.online ? "online" : "server offline", 8, 226);
+    tft.setTextColor(TFT_DARKGREY, TFT_BLACK);
+    tft.drawString("B: Wi-Fi", 260, 226);
     return;
   }
 
-  // Action title
-  tft.setTextSize(2);
-  tft.setTextColor(TFT_WHITE, TFT_BLACK);
-  tft.drawString(fitText(s.action, 304), 8, 6);
-
-  // Step number, large
+  // Keep the trainee view focused on the current instruction. Connection
+  // details are available on the separate Wi-Fi screen (KEY B).
+  tft.setTextDatum(TL_DATUM);
   tft.setTextSize(3);
-  tft.setTextColor(TFT_CYAN, TFT_BLACK);
-  String stepLine = String("Step ") + s.step + " / " + s.total;
-  tft.drawString(stepLine, 8, 32);
-
-  // Trainee
-  tft.setTextSize(1);
-  tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
-  tft.drawString(String("Trainee: ") + s.trainee, 8, 66);
-
-  tft.drawFastHLine(8, 82, 304, TFT_DARKGREY);
-
-  // Step description
-  tft.setTextSize(2);
   tft.setTextColor(TFT_WHITE, TFT_BLACK);
-  drawWrapped(s.description, 8, 92, 304, 24, 5);
-
-  // Footer
+  drawWrapped(s.description, 12, 54, 296, 38, 4);
   tft.setTextSize(1);
-  tft.setTextColor(s.online ? TFT_GREEN : TFT_RED, TFT_BLACK);
-  tft.drawString(s.online ? "online" : "server offline", 8, 226);
-  if (s.rehearsal) {
-    tft.setTextColor(TFT_YELLOW, TFT_BLACK);
-    tft.drawString("rehearsal", 70, 226);
-  }
   tft.setTextColor(TFT_DARKGREY, TFT_BLACK);
-  tft.drawString("C: help   A: done", 196, 226);
+  tft.drawString("B: Wi-Fi status   C: help   A: done", 54, 226);
+}
+
+void drawWifiScreen() {
+  lastWifiPageDraw = millis();
+  tft.fillScreen(TFT_BLACK);
+  tft.setTextDatum(TL_DATUM);
+  tft.setTextSize(2);
+  tft.setTextColor(TFT_CYAN, TFT_BLACK);
+  tft.drawString("Wi-Fi status", 10, 8);
+
+  bool connected = WiFi.status() == WL_CONNECTED;
+  tft.setTextSize(1);
+  tft.setTextColor(connected ? TFT_GREEN : TFT_RED, TFT_BLACK);
+  const char* wifiLabel = connected ? "Connected" : (wifiConnecting ? "Connecting..." : wifiStatusName(WiFi.status()));
+  tft.drawString(wifiLabel, 10, 42);
+  tft.setTextColor(TFT_WHITE, TFT_BLACK);
+  tft.drawString(String("Network: ") + WIFI_SSID, 10, 64);
+  tft.drawString(String("Signal: ") + (connected ? String(WiFi.RSSI()) + " dBm" : "unavailable"), 10, 84);
+  tft.drawString(String("IP: ") + (connected ? WiFi.localIP().toString() : "none"), 10, 104);
+  tft.setTextColor(serverOnline ? TFT_GREEN : TFT_RED, TFT_BLACK);
+  tft.drawString(serverOnline ? "Server: online" : "Server: offline", 10, 128);
+  tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+  tft.drawString("A: reconnect Wi-Fi", 10, 166);
+  tft.drawString("C: back to instruction", 10, 184);
+  tft.drawString("B: toggle status / instruction", 10, 202);
+}
+
+// One sound for each kind of message. Short, so the next poll is not late.
+void beepFor(int level) {
+  if (level >= 3) {            // praise: one soft rising pair
+    tone(WIO_BUZZER, 880, 90);
+    delay(110);
+    tone(WIO_BUZZER, 1320, 140);
+    delay(150);
+  } else if (level == 2) {     // a problem: three short beeps
+    for (int i = 0; i < 3; i++) {
+      tone(WIO_BUZZER, 1500, 90);
+      delay(150);
+    }
+  } else {                     // a hint: two beeps
+    for (int i = 0; i < 2; i++) {
+      tone(WIO_BUZZER, 1100, 100);
+      delay(170);
+    }
+  }
+  noTone(WIO_BUZZER);
+}
+
+// A/B/C actions depend on the visible screen. A press is kept until the next
+// poll takes a help/done request to the trainer.
+void readButtons() {
+  bool a = digitalRead(WIO_KEY_A) == LOW;
+  bool b = digitalRead(WIO_KEY_B) == LOW;
+  bool c = digitalRead(WIO_KEY_C) == LOW;
+  if (b && !keyBWasDown) {
+    Serial.printf("[button] B: %s\n", wifiPage ? "instruction" : "Wi-Fi status");
+    wifiPage = !wifiPage;
+    if (wifiPage) drawWifiScreen();
+    else drawScreen(shown);
+    tone(WIO_BUZZER, 1000, 45);
+  }
+  if (wifiPage) {
+    if (a && !keyAWasDown) {
+      Serial.println("[button] A: reconnect Wi-Fi");
+      manualReconnectRequested = true;
+      tone(WIO_BUZZER, 1200, 60);
+    }
+    if (c && !keyCWasDown) {
+      Serial.println("[button] C: back to instruction");
+      wifiPage = false;
+      drawScreen(shown);
+      tone(WIO_BUZZER, 700, 60);
+    }
+  } else {
+    if (a && !keyAWasDown) {
+      Serial.println("[button] A: done, please check");
+      pendingButton = "done";
+      tone(WIO_BUZZER, 1200, 60);
+    }
+    if (c && !keyCWasDown) {
+      Serial.println("[button] C: I need help");
+      pendingButton = "help";
+      tone(WIO_BUZZER, 700, 60);
+    }
+  }
+  keyAWasDown = a;
+  keyBWasDown = b;
+  keyCWasDown = c;
+}
+
+bool changed(const ScreenState& a, const ScreenState& b) {
+  return a.assigned != b.assigned || a.online != b.online || a.step != b.step || a.total != b.total ||
+         a.trainee != b.trainee || a.action != b.action || a.description != b.description ||
+         a.alertId != b.alertId || a.alert != b.alert || a.rehearsal != b.rehearsal;
+}
+
+void setup() {
+  Serial.begin(115200);
+  unsigned long t = millis();
+  while (!Serial && millis() - t < 3000) {
+    // wait for the USB serial port (max 3s)
+  }
+
+  Serial.println();
+  Serial.println("=== MueKru Wio Display ===");
+  Serial.printf("[cfg] SSID: '%s' (len %u), password len %u\n",
+                WIFI_SSID, (unsigned)strlen(WIFI_SSID), (unsigned)strlen(WIFI_PASSWORD));
+  Serial.printf("[cfg] server: http://%s:%d  device id: %s\n", SERVER_HOST, SERVER_PORT, DEVICE_ID);
+  Serial.println("[cfg] Serial Monitor must be 115200 baud");
+
+  pinMode(WIO_BUZZER, OUTPUT);
+  pinMode(WIO_KEY_A, INPUT_PULLUP);
+  pinMode(WIO_KEY_B, INPUT_PULLUP);
+  pinMode(WIO_KEY_C, INPUT_PULLUP);
+  Serial.println("[init] buzzer and buttons ready");
+
+  tft.begin();
+  tft.setRotation(3);
+  tft.fillScreen(TFT_BLACK);
+  tft.setTextColor(TFT_WHITE, TFT_BLACK);
+  tft.setTextSize(2);
+  tft.drawString("MueKru", 10, 8);
+  tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+  tft.setTextSize(1);
+  tft.drawString(String("Wi-Fi: ") + WIFI_SSID, 10, 36);
+  tft.drawString(String("Device: ") + DEVICE_ID, 10, 54);
+  Serial.println("[init] display ready");
+
+  if (connectWiFi()) {
+    Serial.println("[init] ready, waiting for first poll");
+  } else {
+    lastReconnectAttempt = millis();
+  }
+}
+
+void loop() {
+  readButtons();
+
+  if (manualReconnectRequested) {
+    manualReconnectRequested = false;
+    Serial.println("[wifi] manual reconnect requested from status screen");
+    beginWiFiReconnect();
+    serverOnline = false;  // confirm the server with an immediate HTTP poll
+    lastPoll = 0;
+    shown.online = false;
+    if (wifiPage) drawWifiScreen();
+    else drawScreen(shown);
+  }
+
+  if (WiFi.status() == WL_CONNECTED) wifiConnecting = false;
+
+  if (WiFi.status() != WL_CONNECTED) {
+    if (wifiConnecting && millis() - wifiConnectStarted >= WIFI_CONNECT_TIMEOUT_MS) {
+      wifiConnecting = false;
+      Serial.printf("[wifi] reconnect timed out (%s)\n", wifiStatusName(WiFi.status()));
+    }
+    if (!wifiConnecting && millis() - lastReconnectAttempt >= WIFI_RETRY_INTERVAL_MS) {
+      beginWiFiReconnect();
+    }
+    if (wifiPage && millis() - lastWifiPageDraw >= 1000) drawWifiScreen();
+    return;
+  }
+
+  if (wifiPage && millis() - lastWifiPageDraw >= 1000) drawWifiScreen();
+
+  if (millis() - lastPoll >= POLL_INTERVAL_MS) {
+    lastPoll = millis();
+
+    ScreenState next;
+    bool ok = pollServer(next);
+    next.online = ok;
+    if (ok != serverOnline) {
+      serverOnline = ok;
+      Serial.printf("[http] server %s\n", ok ? "reachable" : "unreachable");
+    }
+
+    if (!ok) {
+      next = shown;        // keep the last known step on screen
+      next.online = false;
+    }
+
+    if (ok && next.assigned && hasShown && shown.assigned && next.step != shown.step) {
+      tone(WIO_BUZZER, 1000, 120);  // a short beep when the trainer moves the step
+    }
+    bool newAlert = ok && next.assigned && next.alertId != 0 && next.alert.length() > 0 &&
+                    next.alertId != lastBeepedAlert;
+
+    if (!hasShown || changed(next, shown)) {
+      shown = next;
+      hasShown = true;
+      if (!wifiPage) drawScreen(shown);
+      if (newAlert) {            // draw first, then sound, so the eye and the ear agree
+        lastBeepedAlert = next.alertId;
+        Serial.printf("[alert] level %d: %s\n", next.alertLevel, next.alert.c_str());
+        beepFor(next.alertLevel);
+      }
+      if (ok) {
+        if (shown.assigned) {
+          Serial.printf("[step] %s | Step %d / %d | %s: %s\n", shown.action.c_str(),
+                        shown.step, shown.total, shown.trainee.c_str(), shown.description.c_str());
+        } else {
+          Serial.println("[step] not assigned to a trainee");
+        }
+      }
+    }
+  }
 }
