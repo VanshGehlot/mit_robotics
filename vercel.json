@@ -1,0 +1,40 @@
+{
+  "cleanUrls": false,
+  "rewrites": [
+    {
+      "source": "/",
+      "destination": "/static/home.html"
+    },
+    {
+      "source": "/lesson",
+      "destination": "/static/index.html"
+    },
+    {
+      "source": "/tests",
+      "destination": "/static/tests.html"
+    },
+    {
+      "source": "/lab",
+      "destination": "/static/lab.html"
+    },
+    {
+      "source": "/api/table/video",
+      "destination": "/media/hands_cutout.mp4"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        }
+      ]
+    }
+  ]
+}

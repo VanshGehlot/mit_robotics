@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en" translate="no">
+<head>
+<script src="/static/demo.js"></script>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MueKru hand pose lab</title>
+<link rel="stylesheet" href="/static/fonts.css">
+<link rel="stylesheet" href="/static/lab.css">
+</head>
+<body>
+<div id="stage">
+
+  <header class="top">
+    <div class="brand"><b>MueKru</b><span lang="th">มือครู</span></div>
+    <nav class="rail" aria-label="Screens">
+      <a data-screen="1" href="/lesson"><b>1</b>Recording</a>
+      <a data-screen="2" href="/lesson"><b>2</b>Review</a>
+      <a data-screen="3" href="/lesson"><b>3</b>Learn</a>
+      <a class="on" href="/static/lab.html"><b>4</b>Robot lab</a>
+      <a data-screen="4" href="/lesson"><b>5</b>Worker</a>
+      <a data-screen="5" href="/lesson"><b>6</b>Thanks</a>
+    </nav>
+    <div class="top-right">
+      <span class="sim-tag" id="sim-tag" hidden>Simulated consent</span>
+      <span class="gate" id="gate-state"></span>
+      <div class="group modes" id="modes">
+        <button data-mode="pose" class="on">Hand pose</button>
+        <button data-mode="robot">Robot learning <kbd>R</kbd></button>
+      </div>
+      <button class="lab-next" id="lab-next" type="button" title="Page Down">Next: Worker <kbd>5</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button>
+    </div>
+  </header>
+
+  <main class="body">
+    <section class="view3d">
+      <canvas id="c3d"></canvas>
+      <div class="tools">
+        <div class="group" id="views">
+          <button data-view="orbit" class="on">Orbit <kbd>O</kbd></button>
+          <button data-view="top">Top <kbd>P</kbd></button>
+          <button data-view="side">Side <kbd>S</kbd></button>
+          <button data-view="camera">His camera <kbd>H</kbd></button>
+        </div>
+        <div class="group" id="layers">
+          <button data-layer="mesh" class="on">Mesh <kbd>M</kbd></button>
+          <button data-layer="skeleton" class="on">Skeleton <kbd>K</kbd></button>
+          <button data-layer="trails" class="on">Trails <kbd>T</kbd></button>
+          <button data-layer="axes" class="on">Axes <kbd>A</kbd></button>
+          <button data-layer="follow" class="on">Follow <kbd>F</kbd></button>
+        </div>
+      </div>
+      <div class="meta" id="meta"></div>
+      <div class="episode" id="episode"></div>
+      <div class="view-note" id="view-note"></div>
+      <div class="hint">Drag to turn. Scroll to zoom. Double click to reset.</div>
+    </section>
+
+    <section class="side">
+      <div class="video">
+        <video id="vid" src="/media/clip.mp4" muted playsinline preload="auto"></video>
+        <canvas id="c2d"></canvas>
+        <span class="vcap" id="vcap">His camera, left eye, 2D points</span>
+        <div class="step" id="step"></div>
+      </div>
+      <div class="hands">
+        <div class="hand" id="hand-left"></div>
+        <div class="hand" id="hand-right"></div>
+      </div>
+      <div class="rl">
+        <div class="rl-hands">
+          <div class="rl-hand" id="rl-left"></div>
+          <div class="rl-hand" id="rl-right"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="bottom">
+      <div class="controls">
+        <button class="btn" id="play" aria-label="Play or pause"><svg viewBox="0 0 24 24" class="i-play"><path d="M8 5v14l11-7z"/></svg><svg viewBox="0 0 24 24" class="i-pause"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg></button>
+        <button class="btn ghost" id="prev" aria-label="One frame back">-1 frame</button>
+        <button class="btn ghost" id="next" aria-label="One frame on">+1 frame</button>
+        <div class="group" id="speeds">
+          <button data-rate="0.25">0.25x</button>
+          <button data-rate="0.5">0.5x</button>
+          <button data-rate="1" class="on">1x</button>
+        </div>
+        <span class="clock" id="clock"></span>
+        <span class="summary" id="summary"></span>
+        <button class="btn ghost" id="dl" aria-label="Download this frame as JSON">Download this frame</button>
+      </div>
+      <canvas id="charts"></canvas>
+    </section>
+  </main>
+
+  <div class="locked" id="locked" hidden>
+    <div class="lock-box">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><rect x="14" y="29" width="36" height="27" rx="4"></rect><path d="M21 29 V20 a11 11 0 0 1 22 0 V29"></path></svg>
+      <h1 id="lock-title">Robot data is locked</h1>
+      <p id="lock-reason"></p>
+      <p class="muted" id="lock-sub">It opens only after a person has passed the lesson and the worker has agreed.</p>
+      <p class="sim" id="lock-sim" hidden>Simulated on stage</p>
+      <a class="btn" href="/lesson">Back to the app</a>
+    </div>
+  </div>
+
+  <div class="loading" id="loading">Loading hand data</div>
+</div>
+<script src="/static/nav.js"></script>
+<script src="/static/episodes.js"></script>
+<script src="/static/lab.js"></script>
+</body>
+</html>

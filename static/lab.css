@@ -1,0 +1,204 @@
+/* MueKru hand pose lab. Same calm look as the app: one light surface,
+   deep green accent, monospace for measured numbers. Fixed 1920 x 1080
+   stage, scaled to fit the window. */
+:root {
+  --ink: #15211d;
+  --ink-2: #3c4945;
+  --muted: #66736e;
+  --muted-2: #95a09b;
+  --paper: #f5f4ef;
+  --card: #ffffff;
+  --line: rgba(21, 33, 29, 0.10);
+  --line-2: rgba(21, 33, 29, 0.20);
+  --accent: #0f4a3a;
+  --accent-soft: #e6efeb;
+  --left: rgb(176, 112, 10);
+  --right: rgb(26, 120, 100);
+  --rose: #b32a44;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: var(--paper); }
+body { font-family: "Bai Jamjuree", system-ui, sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; }
+[hidden] { display: none !important; }
+svg { display: block; }
+kbd { font-family: var(--mono); font-size: 12px; color: var(--muted-2); margin-left: 6px; }
+
+#stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; background: var(--paper); overflow: hidden; }
+
+.top { height: 64px; display: flex; align-items: center; justify-content: space-between; padding: 0 28px; border-bottom: 1px solid var(--line); }
+.brand { display: flex; align-items: baseline; gap: 12px; min-width: 420px; }
+.brand b { font-size: 24px; font-weight: 700; }
+.brand span { font-size: 22px; color: var(--muted); }
+.meta { position: absolute; right: 14px; top: 56px; font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.rail { display: flex; gap: 28px; height: 64px; }
+.rail a { display: flex; align-items: center; gap: 8px; height: 64px; font-size: 19px; font-weight: 500; color: var(--muted); text-decoration: none; }
+.rail a b { font-size: 15px; font-weight: 500; color: var(--muted-2); }
+.rail a:hover { color: var(--ink); }
+.rail a.on { color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
+.rail a.on b { color: var(--accent); }
+.top-right { display: flex; align-items: center; gap: 22px; min-width: 420px; justify-content: flex-end; }
+.gate { font-size: 16px; color: var(--muted); padding-left: 14px; position: relative; }
+.gate::before { content: ""; position: absolute; left: 0; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: var(--muted-2); }
+.gate.open { color: var(--accent); }
+.gate.open::before { background: var(--accent); }
+.back { font-size: 16px; color: var(--ink); text-decoration: none; font-weight: 600; }
+.back:hover { color: var(--accent); }
+
+.body {
+  position: absolute; top: 64px; left: 0; right: 0; bottom: 0;
+  display: grid; grid-template-columns: 1188px minmax(0, 1fr); grid-template-rows: 676px minmax(0, 1fr);
+  gap: 16px; padding: 16px 24px 20px;
+}
+
+.view3d { position: relative; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #f4f5f2; }
+#c3d { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+#c3d.dragging { cursor: grabbing; }
+.tools { position: absolute; left: 12px; top: 12px; right: 12px; display: flex; justify-content: space-between; pointer-events: none; }
+.group { display: inline-flex; gap: 2px; padding: 3px; border-radius: 8px; background: rgba(255, 255, 255, 0.92); border: 1px solid var(--line); pointer-events: auto; }
+.group button { height: 32px; padding: 0 10px; border-radius: 6px; font-size: 15px; font-weight: 500; color: var(--muted); display: inline-flex; align-items: center; }
+.group button:hover { color: var(--ink); }
+.group button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.group button kbd { margin-left: 6px; font-size: 11px; }
+.view-note { position: absolute; left: 12px; bottom: 10px; font-family: var(--mono); font-size: 12px; color: var(--ink-2); max-width: 780px; line-height: 1.5; background: rgba(255, 255, 255, 0.9); padding: 6px 10px; border-radius: 6px; }
+.hint { position: absolute; right: 14px; bottom: 12px; font-size: 13px; color: var(--muted-2); }
+
+.side { display: flex; flex-direction: column; gap: 10px; min-height: 0; min-width: 0; }
+.video { position: relative; width: 100%; aspect-ratio: 1280 / 800; border-radius: 10px; overflow: hidden; background: #111; flex: none; }
+.video video, .video canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: fill; }
+.vcap { position: absolute; left: 10px; top: 10px; font-size: 13px; font-weight: 600; color: #fff; background: rgba(0, 0, 0, 0.5); padding: 4px 8px; border-radius: 5px; }
+.step { position: absolute; left: 0; right: 0; bottom: 0; padding: 22px 12px 9px; background: linear-gradient(transparent, rgba(0, 0, 0, 0.6)); color: #fff; font-size: 17px; display: flex; gap: 12px; align-items: baseline; white-space: nowrap; overflow: hidden; }
+.step b { font-family: var(--mono); font-size: 13px; color: rgba(255, 255, 255, 0.75); font-weight: 500; }
+.step .th { font-weight: 600; color: #fff; }
+.step .en { color: rgba(255, 255, 255, 0.75); font-size: 15px; overflow: hidden; text-overflow: ellipsis; }
+
+.hands { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; flex: 1; min-height: 0; }
+.hand { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; font-family: var(--mono); font-size: 12.5px; line-height: 1.35; overflow: hidden; min-width: 0; }
+.hand h3 { font-family: "Bai Jamjuree", sans-serif; font-size: 17px; font-weight: 600; display: flex; justify-content: space-between; align-items: baseline; }
+.hand h3 small { font-family: var(--mono); font-size: 12px; font-weight: 400; color: var(--muted); }
+.hand.left h3 { color: var(--left); }
+.hand.right h3 { color: var(--right); }
+.hand .grasp { font-family: "Bai Jamjuree", sans-serif; font-size: 20px; font-weight: 600; margin: 0 0 4px; }
+.hand .kv { display: grid; grid-template-columns: auto 1fr auto 1fr; gap: 1px 10px; }
+.hand .kv .wide { grid-column: 2 / -1; }
+.hand .kv span:nth-child(odd) { color: var(--muted); }
+.hand .kv span:nth-child(even) { text-align: right; color: var(--ink); }
+.hand table { width: 100%; border-collapse: collapse; margin-top: 5px; font-size: 12px; line-height: 1.3; }
+.hand th { font-weight: 500; color: var(--muted); text-align: right; padding: 1px 0; }
+.hand th:first-child, .hand td:first-child { text-align: left; color: var(--muted); }
+.hand td { text-align: right; padding: 1px 0; }
+.hand .none { color: var(--muted-2); margin-top: 10px; }
+
+.bottom { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; min-height: 0; min-width: 0; }
+.controls { display: flex; align-items: center; gap: 10px; }
+.btn { height: 38px; padding: 0 16px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 15px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.btn.ghost { background: var(--card); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-2); }
+#play { width: 46px; padding: 0; }
+#play svg { width: 20px; height: 20px; fill: #fff; }
+#play .i-pause { display: none; }
+#play.playing .i-play { display: none; }
+#play.playing .i-pause { display: block; }
+.clock { font-family: var(--mono); font-size: 15px; color: var(--ink); margin-left: 6px; }
+.summary { font-family: var(--mono); font-size: 13px; color: var(--muted); margin-left: auto; }
+#charts { width: 100%; flex: 1; min-height: 0; display: block; cursor: pointer; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+
+.locked { position: absolute; inset: 64px 0 0 0; background: var(--paper); display: grid; place-items: center; z-index: 20; }
+.lock-box { text-align: center; max-width: 640px; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.lock-box svg { width: 64px; height: 64px; fill: none; stroke: var(--ink-2); stroke-width: 3; stroke-linejoin: round; }
+.lock-box h1 { font-size: 40px; font-weight: 600; }
+.lock-box p { font-size: 20px; }
+.lock-box .muted { color: var(--muted); font-size: 18px; }
+.loading { position: absolute; inset: 64px 0 0 0; display: grid; place-items: center; font-size: 22px; color: var(--muted); background: var(--paper); z-index: 30; }
+
+/* ---------------------------------------------------------------- robot learning mode */
+.modes button { height: 34px; padding: 0 14px; font-size: 16px; }
+.rl { display: none; flex-direction: column; gap: 10px; flex: 1; min-height: 0; }
+#stage.mode-robot .hands { display: none; }
+#stage.mode-robot .rl { display: flex; }
+.rl-hands { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.rl-hand, .episode { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; font-family: var(--mono); font-size: 12px; min-width: 0; }
+.rl-hand h3, .episode h3 { font-family: "Bai Jamjuree", sans-serif; font-size: 15px; font-weight: 600; display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
+.rl-hand h3 small { font-family: var(--mono); font-size: 10.5px; font-weight: 400; color: var(--muted); }
+.rl-hand h3.left { color: var(--left); }
+.rl-hand h3.right { color: var(--right); }
+.dof { display: grid; grid-template-columns: 70px 1fr 36px; gap: 8px; align-items: center; height: 15px; }
+.dof span { color: var(--muted); }
+.dof i { display: block; height: 6px; border-radius: 3px; background: rgba(21, 33, 29, 0.07); overflow: hidden; }
+.rl-hand:has(h3.left) .dof b { background: var(--left); }
+.rl-hand:has(h3.right) .dof b { background: var(--right); }
+.dof b { display: block; height: 100%; }
+.dof em, .dof-foot em { font-style: normal; text-align: right; color: var(--ink); }
+.dof-foot { display: flex; justify-content: space-between; margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); color: var(--muted); }
+.rl .none { color: var(--muted-2); margin-top: 8px; font-size: 12px; }
+.episode { flex: 1; min-height: 0; overflow: hidden; }
+.ep-head { display: flex; justify-content: space-between; align-items: center; }
+.ep-head b { font-family: "Bai Jamjuree", sans-serif; font-size: 16px; font-weight: 600; margin-right: 10px; }
+.ep-head span { color: var(--muted); }
+.verdict { font-family: "Bai Jamjuree", sans-serif; font-size: 14px; font-weight: 600; padding: 3px 10px; border-radius: 6px; }
+.verdict.ok { background: var(--accent-soft); color: var(--accent); }
+.verdict.warn { background: #f6ecd6; color: #8a5a08; }
+.ep-task { margin: 5px 0 4px; font-family: "Bai Jamjuree", sans-serif; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ep-task em { font-style: normal; color: var(--muted); font-size: 13px; }
+.episode table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.episode th { font-weight: 500; color: var(--muted); text-align: right; }
+.episode td { text-align: right; padding: 1px 0; }
+.episode th:first-child, .episode td:first-child { text-align: left; }
+.episode td.left { color: var(--left); }
+.episode td.right { color: var(--right); }
+.ep-why { margin-top: 4px; color: #8a5a08; font-size: 11.5px; }
+
+/* in robot mode the episode card sits on the 3D view, so the side has room */
+#stage.mode-robot .view-note { display: none; }
+#stage.mode-robot .episode { position: absolute; left: 12px; bottom: 12px; width: 640px; flex: none; z-index: 2; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06); }
+#stage.mode-robot .rl-hands { flex: 1; }
+.episode:empty { display: none; }
+#stage:not(.mode-robot) .episode { display: none; }
+
+/* the gate: fades in, and goes dark when the worker says no */
+.locked { transition: background 400ms ease, color 400ms ease; }
+.locked.said-no { background: #121a17; color: #fff; }
+.locked.said-no .lock-box svg { stroke: #ef8fa1; }
+.locked.said-no h1 { color: #fff; }
+.locked.said-no .muted { color: rgba(255, 255, 255, 0.7); }
+.locked.said-no .btn { background: #fff; color: var(--ink); }
+.lock-box .sim { font-size: 15px; color: rgba(255, 255, 255, 0.75); border: 1px solid rgba(255, 255, 255, 0.3); padding: 4px 10px; border-radius: 6px; }
+.lock-box kbd { color: inherit; opacity: 0.7; }
+
+/* shared top bar geometry with the app: brand, tabs, status at the right */
+.top { justify-content: flex-start; }
+.top .brand { min-width: 212px; }
+.top-right { margin-left: auto; }
+.locked kbd { color: #fff; font-size: 15px; padding: 1px 7px; margin: 0 4px; border: 1px solid rgba(255, 255, 255, 0.45); border-radius: 4px; }
+
+.lab-next { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px 0 16px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 16px; font-weight: 600; }
+.lab-next:hover { background: #0b3a2d; }
+.lab-next kbd { margin-left: 0; padding: 1px 6px; border-radius: 4px; background: rgba(255, 255, 255, 0.16); color: rgba(255, 255, 255, 0.85); }
+.lab-next svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* the worker said no: the whole screen, top bar included, goes dark */
+.locked.said-no { inset: 0; z-index: 50; }
+.locked.said-no .lock-box { max-width: 1700px; gap: 22px; }
+.locked.said-no .lock-box svg { width: 84px; height: 84px; }
+.locked.said-no h1 { font-size: 168px; line-height: 1; font-weight: 700; letter-spacing: -0.035em; }
+.locked.said-no #lock-reason { font-size: 30px; max-width: 1100px; line-height: 1.35; color: rgba(255, 255, 255, 0.88); }
+.locked.said-no .muted { font-size: 22px; }
+.locked.said-no .sim { font-size: 17px; }
+.locked.said-no kbd { font-size: 20px; }
+
+.sim-tag { font-size: 14px; font-weight: 700; color: #8a5a00; background: #fbf1dc; border: 1px solid #e8cf96; padding: 3px 10px; border-radius: 6px; white-space: nowrap; }
+
+/* top bar: one line at 1920 wide */
+.top .rail a, .top .gate, .top .sim-tag, .top .modes button, .top .lab-next { white-space: nowrap; }
+.top-right { gap: 18px; min-width: 0; }
+.top .rail { gap: 24px; }
+
+/* UX pass 12-17: the lock panel must sit above the loading layer (z 30), or a
+   locked lab looks like an empty page. */
+.locked { z-index: 40; }
+.locked.said-no { z-index: 50; }
+.lock-box .lock-progress { display: block; width: fit-content; margin: 16px auto 0; padding: 8px 16px; border: 1px solid var(--line, #dcdad2);
+  border-radius: 8px; background: #fff; color: var(--ink, #15211d); font-size: 20px; font-weight: 600; }
+.locked.said-no .lock-progress { display: none; }
+/* While the lock panel is up, the loading layer is hidden outright, so its text cannot show through. */
+body:has(#locked:not([hidden])) #loading { display: none !important; }
