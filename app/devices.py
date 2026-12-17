@@ -5,7 +5,9 @@ firmware/wio_terminal):
 
   camera  POST /api/devices/heartbeat every ~2 s, and serves its own MJPEG stream
   wio     GET /api/device/wio/poll every ~700 ms; the answer carries the step
-          ("Pick up the housing", Step 1 / 3) for the trainee it is assigned to
+          ("Pick up the housing", Step 1 / 3) for the trainee it is assigned to.
+          A Wio on USB serial (serial_wio.py, --serial) calls poll_wio directly
+          with the same answer over a line protocol.
 
 The trainer's /devices page drags a device onto a trainee of a session. Both
 the device registry and the trainee's step live here; the step index is kept
@@ -115,8 +117,10 @@ def number_or_none(value):
     return None
 
 
-def register(device_id: str, kind: str, handler, name=None, stream_url=None, rssi=None, uptime=None) -> dict:
-    ip = handler.client_address[0] if getattr(handler, "client_address", None) else ""
+def register(device_id: str, kind: str, handler, name=None, stream_url=None, rssi=None, uptime=None,
+             ip=None) -> dict:
+    if ip is None:
+        ip = handler.client_address[0] if getattr(handler, "client_address", None) else ""
     with S.LOCK:
         old = _devices.get(device_id) or {}
         clean_name = name.strip()[:60] if isinstance(name, str) and name.strip() else ""
@@ -277,10 +281,13 @@ def first(query: dict, key: str):
     return values[0] if values else None
 
 
-def act_wio_poll(handler, query: dict) -> dict:
-    device_id = clean_id(first(query, "id"))
-    register(device_id, "wio", handler, name=first(query, "name"),
-             rssi=number_or_none(first(query, "rssi")), uptime=number_or_none(first(query, "uptime")))
+def poll_wio(device_id, name=None, rssi=None, uptime=None, ip=None) -> dict:
+    """Register the Wio and answer with the step of the trainee it is assigned to.
+
+    Used by the Wi-Fi poll route and the USB serial bridge (serial_wio.py).
+    """
+    device_id = clean_id(device_id)
+    register(device_id, "wio", None, name=name, rssi=rssi, uptime=uptime, ip=ip)
     with S.LOCK:
         d = load()
         trainee_id = next((tid for tid, row in d["assignments"].items()
@@ -303,6 +310,12 @@ def act_wio_poll(handler, query: dict) -> dict:
             "step": idx + 1 if total else 0,
             "total": total,
         }
+
+
+def act_wio_poll(handler, query: dict) -> dict:
+    return poll_wio(first(query, "id"), name=first(query, "name"),
+                    rssi=number_or_none(first(query, "rssi")),
+                    uptime=number_or_none(first(query, "uptime")))
 
 
 def act_assign(handler, body: dict) -> dict:

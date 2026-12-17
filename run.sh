@@ -12,6 +12,8 @@
 #                          VOICE_API_KEY in the environment). Never for the learner tests
 #   ./run.sh --tap         allow the optional teacher's tap (camera check of the part, wristband).
 #                          Needs an AI model key in the environment for the check. Off by default
+#   ./run.sh --serial      read the Wio Terminal over USB serial (firmware USE_SERIAL = true);
+#                          finds /dev/cu.usbmodem*. --serial=/dev/cu.usbmodemXXXX picks one
 #   ./run.sh --no-open     start without opening the browser
 #   ./run.sh --kiosk       stage mode: full screen Chrome window, voice plays
 #                          without a click, no translate pop up, screen stays awake
@@ -32,10 +34,12 @@ for arg in "$@"; do
     --stage) SERVER_ARGS="$SERVER_ARGS --stage" ;;
     --coach) SERVER_ARGS="$SERVER_ARGS --coach" ;;
     --tap) SERVER_ARGS="$SERVER_ARGS --tap" ;;
+    --serial) SERVER_ARGS="$SERVER_ARGS --serial auto" ;;
     --stage=*) SERVER_ARGS="$SERVER_ARGS $arg" ;;
+    --serial=*) SERVER_ARGS="$SERVER_ARGS $arg" ;;
     --no-open) OPEN=0 ;;
     --kiosk) KIOSK=1 ;;
-    *) echo "Unknown option: $arg (use --rehearsal, --simulated, --stage, --coach, --tap, --no-open or --kiosk)"; exit 2 ;;
+    *) echo "Unknown option: $arg (use --rehearsal, --simulated, --stage, --coach, --tap, --serial, --no-open or --kiosk)"; exit 2 ;;
   esac
 done
 

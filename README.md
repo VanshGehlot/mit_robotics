@@ -144,6 +144,19 @@ python3 app/server.py --host 0.0.0.0 --port 8790
 
 When the server starts on `0.0.0.0` it prints `Device hub: http://<LAN-IP>:8790/devices`. Find the laptop's LAN IP with `ipconfig getifaddr en0` (macOS); the devices need it for `SERVER_HOST`. Allow incoming connections for `python3` in the macOS firewall if asked.
 
+### Wired Wio Terminal (USB serial)
+
+The Wio Terminal can also talk to the server over the USB cable instead of Wi-Fi (useful when the venue Wi-Fi is WPA3 or the firewall blocks incoming connections):
+
+```bash
+./run.sh --serial                        # finds /dev/cu.usbmodem*
+./run.sh --serial=/dev/cu.usbmodem1101   # or pick the port (ls /dev/cu.usbmodem*)
+# or
+python3 app/server.py --serial auto      # also MUEKRU_SERIAL=auto
+```
+
+In `firmware/wio_terminal/wio_terminal.ino` set `const bool USE_SERIAL = true;` (the default in this repo) and flash it. No Wi-Fi is used in that mode, so `WIFI_SSID` and `SERVER_HOST` may stay wrong. The Wio writes `POLL id=wio-1 uptime=..` every ~700 ms on serial at 115200 baud and the server answers `STATE {json}` (or `ERR <message>`); the bridge in `app/serial_wio.py` registers it through the same code as the Wi-Fi poll, so `/devices` shows it like any Wio Terminal with its IP reading `USB serial`. Close the Arduino Serial Monitor while the server is using the port (open the Monitor again only to watch logs — it will steal the port).
+
 ### Firmware
 
 | Device | Sketch | Board in Arduino IDE |
@@ -161,7 +174,7 @@ const int SERVER_PORT = 8790;
 const char* DEVICE_ID = "cam-1";                // "wio-1" on the Wio sketch (DEVICE_NAME too on the camera)
 ```
 
-Both sketches log to Serial at 115200 baud. The camera streams at `http://<camera-ip>/` and `/stream` and calls `POST /api/devices/heartbeat`; the Wio shows "Not assigned to a trainee yet" until it is dragged onto a trainee on `/devices`, then beeps and updates on each **Prev** / **Next**.
+Both sketches log to Serial at 115200 baud. The camera streams at `http://<camera-ip>/` and `/stream` (that page also shows its Wi-Fi + server status) and calls `POST /api/devices/heartbeat`; its onboard LED is a fast blink while joining Wi-Fi, slow blink when Wi-Fi is up but the server is unreachable, and solid when both are good. The Wio shows "Not assigned to a trainee yet" until it is dragged onto a trainee on `/devices`, then beeps and updates on each **Prev** / **Next**.
 
 Device API: `POST /api/devices/heartbeat`, `GET /api/device/wio/poll?id=&rssi=&uptime=`, `GET /api/devices`, `POST /api/devices/assign`, `POST /api/devices/unassign`, `POST /api/devices/step`, `GET /api/devices/trainee?id=`. Device state is kept in memory (offline after 6 s without a poll, `MUEKRU_DEVICE_TTL` overrides); assignments and per-trainee steps are saved in `data/devices.json`.
 
@@ -178,7 +191,7 @@ We would rather tell you than have you find out.
 ## Tests
 
 ```bash
-python3 -m unittest tests/test_app.py          # 71 unit tests, each on its own temp server
+python3 -m unittest tests/test_app.py          # 72 unit tests, each on its own temp server
 python3 tests/leak_check.py 8790               # live check: no hand data while robots are off
 node tests/e2e.mjs                             # the full demo flow in headless Chrome
 ```
@@ -191,6 +204,7 @@ The browser tests run Chrome behind a dead proxy, so nothing can leave the machi
 app/server.py          the server, the lock and every route (standard library only)
 app/recordings.py      upload, consent answers, jobs, switching recordings
 app/devices.py         Wi-Fi camera + Wio Terminal registry, assignments, steps
+app/serial_wio.py      the same Wio Terminal over USB serial (--serial)
 app/static/            the screens: lesson, robot lab, onboarding, learner tests, device hub
 firmware/              Arduino sketches for the Wi-Fi camera and the Wio Terminal
 scripts/hands.py       2D hand points in a video

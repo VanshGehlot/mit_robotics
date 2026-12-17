@@ -34,6 +34,7 @@ Environment (used by the tests):
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import io
 import json
@@ -1919,7 +1920,15 @@ class QuietServer(ThreadingHTTPServer):
     """Says nothing when a browser closes a connection; other errors still print."""
 
     def handle_error(self, request, client_address):
-        if isinstance(sys.exc_info()[1], (ConnectionResetError, BrokenPipeError, ConnectionAbortedError)):
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (ConnectionResetError, BrokenPipeError, ConnectionAbortedError)):
+            print("FAILED: isinstance(exc, (ConnectionResetError, BrokenPipeError, ConnectionAbortedError)):")
+            return
+        # A client that connects and closes before sending a request (a port probe,
+        # or a device that gave up) arrives as ENOTCONN on macOS.
+        if isinstance(exc, OSError) and exc.errno == errno.ENOTCONN:
+            print("Failed: isinstance(exc, OSError) and exc.errno == errno.ENOTCONN:")
+            print(devices.err)
             return
         super().handle_error(request, client_address)
 

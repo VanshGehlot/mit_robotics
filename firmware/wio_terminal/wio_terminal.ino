@@ -1,18 +1,28 @@
 // Wio Terminal trainee display for MueKru.
 // Board: "Seeed Wio Terminal" (install the "Seeed SAMD Boards" package in Arduino IDE)
 //
-// The device joins the venue Wi-Fi (2.4 GHz only, WPA2) and polls
-//   GET http://<SERVER_HOST>:8790/api/device/wio/poll?id=wio-1&rssi=..&uptime=..
-// every ~700 ms. The answer carries the step of the trainee this Wio is
-// assigned to (assigned from the trainer's /devices page), and the screen shows
-// the action title, Step n / total, the trainee and the step description.
+// Two ways to reach the admin panel, chosen by USE_SERIAL below:
 //
-// Open Serial Monitor at 115200 baud for verbose Wi-Fi and HTTP diagnostics.
+//   USE_SERIAL = true   the USB cable. Every ~700 ms the sketch writes
+//                       POLL id=wio-1 uptime=..\n  and reads back
+//                       STATE {"assigned":true,"trainee":..,"action":..,"step":n,"total":m}\n
+//                       Start the server with --serial (auto-finds /dev/cu.usbmodem*).
+//                       No Wi-Fi is used, so WIFI_SSID / SERVER_HOST can stay wrong.
+//   USE_SERIAL = false  the venue Wi-Fi (2.4 GHz only, WPA2). GET
+//                       http://<SERVER_HOST>:8790/api/device/wio/poll?id=wio-1&rssi=..&uptime=..
+//
+// The answer carries the step of the trainee this Wio is assigned to (assigned
+// from the trainer's /devices page), and the screen shows the action title,
+// Step n / total, the trainee and the step description.
+//
+// Open Serial Monitor at 115200 baud for verbose diagnostics.
 
 #include <rpcWiFi.h>
 #include "TFT_eSPI.h"
 
-// ----- Configuration: edit these three lines for the venue -----
+// ----- Configuration -----
+const bool USE_SERIAL = true;  // true: USB serial (server --serial); false: Wi-Fi
+
 const char* WIFI_SSID = "S25terical";
 const char* WIFI_PASSWORD = "N2a0t0t4";
 const char* SERVER_HOST = "10.223.16.234";  // LAN IP of the laptop running admin-panel
@@ -30,6 +40,9 @@ TFT_eSPI tft = TFT_eSPI();
 unsigned long lastPoll = 0;
 unsigned long lastReconnectAttempt = 0;
 bool serverOnline = false;
+String lastHttpError = "";
+unsigned long lastDebugPrint = 0;
+const unsigned long DEBUG_INTERVAL_MS = 5000;  // how often to log a failed poll
 
 struct ScreenState {
   bool assigned = false;
@@ -56,6 +69,7 @@ void setup() {
   Serial.printf("[cfg] SSID: '%s' (len %u), password len %u\n",
                 WIFI_SSID, (unsigned)strlen(WIFI_SSID), (unsigned)strlen(WIFI_PASSWORD));
   Serial.printf("[cfg] server: http://%s:%d  device id: %s\n", SERVER_HOST, SERVER_PORT, DEVICE_ID);
+  Serial.printf("[cfg] link: %s\n", USE_SERIAL ? "USB serial" : "Wi-Fi");
   Serial.println("[cfg] Serial Monitor must be 115200 baud");
 
   pinMode(WIO_BUZZER, OUTPUT);
@@ -69,11 +83,16 @@ void setup() {
   tft.drawString("MueKru", 10, 8);
   tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
   tft.setTextSize(1);
-  tft.drawString(String("Wi-Fi: ") + WIFI_SSID, 10, 36);
+  tft.drawString(USE_SERIAL ? String("Link: USB serial") : String("Wi-Fi: ") + WIFI_SSID, 10, 36);
   tft.drawString(String("Device: ") + DEVICE_ID, 10, 54);
   Serial.println("[init] display ready");
 
-  if (connectWiFi()) {
+  if (USE_SERIAL) {
+    tft.setTextSize(2);
+    tft.setTextColor(TFT_WHITE, TFT_BLACK);
+    tft.drawString("Waiting for trainer...", 10, 100);
+    Serial.println("[init] serial mode: polling over USB serial (start the server with --serial)");
+  } else if (connectWiFi()) {
     Serial.println("[init] ready, waiting for first poll");
   } else {
     lastReconnectAttempt = millis();
@@ -81,6 +100,16 @@ void setup() {
 }
 
 void loop() {
+  if (USE_SERIAL) {
+    if (millis() - lastPoll >= POLL_INTERVAL_MS) {
+      lastPoll = millis();
+      ScreenState next;
+      bool ok = pollSerial(next);
+      handlePollResult(ok, next);
+    }
+    return;
+  }
+
   if (WiFi.status() != WL_CONNECTED) {
     if (millis() - lastReconnectAttempt > WIFI_RETRY_INTERVAL_MS) {
       lastReconnectAttempt = millis();
@@ -92,35 +121,49 @@ void loop() {
 
   if (millis() - lastPoll >= POLL_INTERVAL_MS) {
     lastPoll = millis();
-
     ScreenState next;
     bool ok = pollServer(next);
-    next.online = ok;
-    if (ok != serverOnline) {
-      serverOnline = ok;
-      Serial.printf("[http] server %s\n", ok ? "reachable" : "unreachable");
-    }
+    handlePollResult(ok, next);
+  }
+}
 
-    if (!ok) {
-      next = shown;        // keep the last known step on screen
-      next.online = false;
+// Takes one poll answer (from Wi-Fi or USB serial) and updates the screen.
+void handlePollResult(bool ok, ScreenState next) {
+  next.online = ok;
+  if (ok != serverOnline) {
+    serverOnline = ok;
+    Serial.printf("[%s] server %s\n", USE_SERIAL ? "serial" : "http", ok ? "reachable" : "unreachable");
+  }
+  if (!ok && millis() - lastDebugPrint >= DEBUG_INTERVAL_MS) {
+    lastDebugPrint = millis();
+    if (USE_SERIAL) {
+      Serial.printf("[serial] poll failed: %s\n", lastHttpError.c_str());
+    } else {
+      Serial.printf("[http] poll http://%s:%d failed: %s | RSSI %d dBm, IP %s, gw %s\n",
+                    SERVER_HOST, SERVER_PORT, lastHttpError.c_str(), (int)WiFi.RSSI(),
+                    WiFi.localIP().toString().c_str(), WiFi.gatewayIP().toString().c_str());
     }
+  }
 
-    if (ok && next.assigned && hasShown && shown.assigned && next.step != shown.step) {
-      tone(WIO_BUZZER, 1000, 120);  // a short beep when the trainer moves the step
-    }
+  if (!ok) {
+    next = shown;        // keep the last known step on screen
+    next.online = false;
+  }
 
-    if (!hasShown || changed(next, shown)) {
-      shown = next;
-      hasShown = true;
-      drawScreen(shown);
-      if (ok) {
-        if (shown.assigned) {
-          Serial.printf("[step] %s | Step %d / %d | %s: %s\n", shown.action.c_str(),
-                        shown.step, shown.total, shown.trainee.c_str(), shown.description.c_str());
-        } else {
-          Serial.println("[step] not assigned to a trainee");
-        }
+  if (ok && next.assigned && hasShown && shown.assigned && next.step != shown.step) {
+    tone(WIO_BUZZER, 1000, 120);  // a short beep when the trainer moves the step
+  }
+
+  if (!hasShown || changed(next, shown)) {
+    shown = next;
+    hasShown = true;
+    drawScreen(shown);
+    if (ok) {
+      if (shown.assigned) {
+        Serial.printf("[step] %s | Step %d / %d | %s: %s\n", shown.action.c_str(),
+                      shown.step, shown.total, shown.trainee.c_str(), shown.description.c_str());
+      } else {
+        Serial.println("[step] not assigned to a trainee");
       }
     }
   }
@@ -247,8 +290,9 @@ bool connectWiFi() {
   wl_status_t finalStatus = WiFi.status();
   if (finalStatus == WL_CONNECTED) {
     Serial.printf("[wifi] CONNECTED in %lu ms\n", millis() - t0);
-    Serial.print("[wifi] IP: ");
-    Serial.println(WiFi.localIP());
+    Serial.printf("[wifi] IP: %s  gateway: %s  subnet: %s\n",
+                  WiFi.localIP().toString().c_str(), WiFi.gatewayIP().toString().c_str(),
+                  WiFi.subnetMask().toString().c_str());
     Serial.printf("[wifi] RSSI: %d dBm\n", WiFi.RSSI());
     tft.fillRect(0, 0, 320, 240, TFT_BLACK);
     tft.setTextSize(2);
@@ -353,8 +397,10 @@ bool jsonBool(const String& body, const char* key, bool& out) {
 // fills `out` with what the screen should show.
 bool pollServer(ScreenState& out) {
   WiFiClient client;
+  unsigned long t0 = millis();
   if (!client.connect(SERVER_HOST, SERVER_PORT)) {
     client.stop();
+    lastHttpError = String("connect failed after ") + String(millis() - t0) + " ms";
     return false;
   }
 
@@ -377,7 +423,13 @@ bool pollServer(ScreenState& out) {
   client.stop();
 
   int bodyStart = response.indexOf("\r\n\r\n");
-  if (bodyStart < 0) return false;
+  if (bodyStart < 0) {
+    int nl = response.indexOf("\r\n");
+    String first = nl > 0 ? response.substring(0, nl) : response.substring(0, 80);
+    lastHttpError = String("no HTTP header in ") + String(response.length()) + " bytes: " + first;
+    return false;
+  }
+  lastHttpError = "";
   String body = response.substring(bodyStart + 4);
 
   jsonBool(body, "assigned", out.assigned);
@@ -387,6 +439,49 @@ bool pollServer(ScreenState& out) {
   jsonInt(body, "step", out.step);
   jsonInt(body, "total", out.total);
   return true;
+}
+
+// Polls the server over the USB cable (USE_SERIAL = true; server --serial).
+// Writes "POLL id=wio-1 uptime=..\n" and waits for "STATE {json}\n" or "ERR ..\n".
+bool pollSerial(ScreenState& out) {
+  while (Serial.available()) Serial.read();  // drop stale input
+
+  Serial.print("POLL id=");
+  Serial.print(DEVICE_ID);
+  Serial.print(" uptime=");
+  Serial.println(millis() / 1000);
+
+  String line = "";
+  unsigned long t0 = millis();
+  while (millis() - t0 < HTTP_TIMEOUT_MS) {
+    while (Serial.available()) {
+      char c = (char)Serial.read();
+      if (c == '\n') {
+        line.trim();
+        if (line.startsWith("STATE ")) {
+          lastHttpError = "";
+          String body = line.substring(6);
+          jsonBool(body, "assigned", out.assigned);
+          jsonString(body, "trainee", out.trainee);
+          jsonString(body, "action", out.action);
+          jsonString(body, "description", out.description);
+          jsonInt(body, "step", out.step);
+          jsonInt(body, "total", out.total);
+          return true;
+        }
+        if (line.startsWith("ERR ")) {
+          lastHttpError = line.substring(4);
+          return false;
+        }
+        line = "";
+      } else if (c != '\r' && line.length() < 2048) {
+        line += c;
+      }
+    }
+    delay(1);
+  }
+  lastHttpError = String("no answer within ") + String(HTTP_TIMEOUT_MS) + " ms";
+  return false;
 }
 
 // ---------------------------------------------------------------- screen

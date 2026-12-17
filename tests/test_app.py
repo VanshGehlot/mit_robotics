@@ -12,7 +12,9 @@ names (client names, for example) appear anywhere in the folder.
 import io
 import json
 import os
+import pty
 import re
+import select
 import shutil
 import socket
 import subprocess
@@ -186,7 +188,7 @@ class FakeVoiceService:
 class Server:
     def __init__(self, labels, rehearsal=False, learners=None, hands3d=None, calibration=None,
                  robot=None, voice_files=None, env=None, signed=None, simulated=False, media_files=None,
-                 stage=None, coach=False):
+                 stage=None, coach=False, serial=None):
         self.dir = Path(tempfile.mkdtemp(prefix="muekru_test_"))
         self.data = self.dir / "data"
         self.media = self.dir / "media"
@@ -246,6 +248,8 @@ class Server:
             args += ["--stage", stage]
         if coach:
             args.append("--coach")
+        if serial is not None:
+            args += ["--serial", serial]
         self.proc = subprocess.Popen(args, env=env, stdout=subprocess.PIPE,
                                      stderr=subprocess.PIPE, text=True)
         deadline = time.time() + 10
@@ -2053,6 +2057,86 @@ class DevicesTests(unittest.TestCase):
         st, home, _ = srv.get("/")
         self.assertEqual(st, 200)
         self.assertIn(b"/devices", home)
+
+
+class WiredWioTests(unittest.TestCase):
+    """Wio Terminal over USB serial: the server's --serial bridge on a pseudo-terminal."""
+
+    def start(self, serial_spec, **kw):
+        srv = Server(kw.pop("labels", make_labels()), serial=serial_spec, **kw)
+
+        def stop():
+            err = srv.close()
+            self.assertNotIn("Traceback", err)
+            self.assertNotIn("failed", err)
+        self.addCleanup(stop)
+        return srv
+
+    def ask(self, master, line):
+        """Write a POLL line on the serial line and return the STATE/ERR line back."""
+        payload = (line + "\n").encode()
+        deadline = time.time() + 6
+        next_send = 0.0
+        buf = b""
+        while time.time() < deadline:
+            if time.time() >= next_send:
+                os.write(master, payload)
+                next_send = time.time() + 1.0
+            ready, _, _ = select.select([master], [], [], 0.1)
+            if not ready:
+                continue
+            try:
+                buf += os.read(master, 4096)
+            except OSError:
+                continue
+            while b"\n" in buf:
+                raw, buf = buf.split(b"\n", 1)
+                text = raw.decode("utf-8", "replace").strip()
+                if text.startswith("STATE ") or text.startswith("ERR "):
+                    return text
+        self.fail(f"no serial answer to {line!r}")
+
+    def state_of(self, reply):
+        self.assertTrue(reply.startswith("STATE "), reply)
+        return json.loads(reply[6:])
+
+    def test_serial_wio_registers_answers_and_follows_steps(self):
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        srv = self.start(os.ttyname(slave))
+
+        # Boot noise and the firmware's own debug lines are ignored; POLL gets the step answer.
+        os.write(master, b"[wifi] boot noise\n[step] not a poll\n")
+        reply = self.ask(master, "POLL id=wio-1 uptime=7")
+        self.assertEqual(self.state_of(reply), {"assigned": False})
+
+        st, raw, _ = srv.get("/api/devices")
+        self.assertEqual(st, 200)
+        wio = next(x for x in json.loads(raw)["devices"] if x["id"] == "wio-1")
+        self.assertEqual((wio["kind"], wio["ip"], wio["uptime"], wio["online"], wio["rssi"]),
+                         ("wio", "USB serial", 7, True, None))
+
+        _, trainer = srv.post("/api/accounts", {"name": "Nok", "role": "trainer"})
+        _, trainee = srv.post("/api/accounts", {"name": "Mai", "role": "trainee"})
+        _, session = srv.post("/api/sessions", {
+            "title": "Bottle", "trainer_id": trainer["id"], "recording_id": "original"})
+        srv.post("/api/sessions/attend", {"session_id": session["id"], "trainee_id": trainee["id"]})
+        self.assertEqual(srv.post("/api/devices/assign", {
+            "trainee_id": trainee["id"], "device_id": "wio-1"})[0], 200)
+
+        poll = self.state_of(self.ask(master, "POLL id=wio-1 uptime=12"))
+        self.assertEqual(poll, {
+            "assigned": True, "trainee": "Mai", "trainee_id": trainee["id"],
+            "action": "Test skill", "description": "Pick up the housing", "step": 1, "total": 3})
+
+        srv.post("/api/devices/step", {"trainee_id": trainee["id"], "delta": 1})
+        poll = self.state_of(self.ask(master, "POLL id=wio-1 uptime=13"))
+        self.assertEqual((poll["step"], poll["description"]), (2, "Fit the contact"))
+
+        # a poll without an id gets an error line, not a dropped connection
+        reply = self.ask(master, "POLL")
+        self.assertEqual(reply, "ERR Device id is needed")
 
 
 if __name__ == "__main__":
