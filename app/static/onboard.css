@@ -827,3 +827,9 @@ body.wide .hd-right .player { max-width: min(100%, calc((var(--H, 100vh) - 480px
 .lang-prev-rows.many > :not(.lp-row) { grid-column: 1 / -1; }
 .step-card .ob-s2 .lp.lp-sum { font-family: inherit; cursor: help; }
 
+
+/* Trainer hub: "Watch with narration" on a recording that has steps (opens /static/watch.html). */
+.hub-list .rec-watch { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; margin-right: 10px; height: 26px; padding: 0 10px; border-radius: 7px; background: var(--accent-soft); color: var(--accent); font-size: 14px; font-weight: 600; }
+.hub-list .rec-watch::before { content: ""; border-left: 8px solid currentColor; border-top: 5px solid transparent; border-bottom: 5px solid transparent; }
+.hub-list .rec-card:hover .rec-watch { background: var(--accent); color: #fff; }
+.hub-list .rec-card .thumb { cursor: pointer; }

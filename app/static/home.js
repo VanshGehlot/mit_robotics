@@ -66,6 +66,12 @@
     return (rd.why_not && rd.why_not[0]) || "In progress";
   }
 
+  // His video with hand pose, captions and narration: the thumbnail or "Watch" opens it.
+  const canWatch = (r) => !!(r.ready && r.ready.clip && r.ready.steps_total > 0);
+  function watchRec(r) {
+    location.href = `/static/watch.html#rec=${encodeURIComponent(r.id)}`;
+  }
+
   function openRec(r) {
     const step = firstNeeded(r);
     location.href = `/onboard#rec=${encodeURIComponent(r.id)}&step=${step}`;
@@ -77,7 +83,7 @@
   function renderList() {
     const box = $("rec-list");
     const recs = (list && list.recordings) || [];
-    const key = JSON.stringify(recs.map((r) => [r.id, r.title, r.poster_url, r.active, statusLine(r), r.job && r.job.state]));
+    const key = JSON.stringify(recs.map((r) => [r.id, r.title, r.poster_url, r.active, statusLine(r), r.job && r.job.state, canWatch(r)]));
     if (key === listKey) return;
     listKey = key;
     box.textContent = "";
@@ -89,12 +95,17 @@
       const busy = r.job && r.job.state === "running";
       box.append(h("button", {
         class: "rec-card", type: "button", "data-id": r.id,
-        onclick: () => openRec(r),
+        onclick: (e) => {
+          const t = e.target;
+          const watch = canWatch(r) && t && t.closest && (t.classList.contains("thumb") || t.closest(".rec-watch"));
+          return watch ? watchRec(r) : openRec(r);
+        },
       },
       r.poster_url ? h("img", { class: "thumb", src: r.poster_url, alt: "" }) : h("div", { class: "thumb" }),
       h("div", { class: "rec-text" },
         h("div", { class: "rec-name", text: r.is_original ? "Demo recording" : (r.title || "Untitled") }),
         h("div", { class: `rec-status${busy ? " busy" : ""}`, text: statusLine(r) }),
+        canWatch(r) ? h("span", { class: "rec-watch", title: "His video with hand pose, captions and narration" }, "Watch with narration") : null,
         r.active ? h("span", { class: "rec-active", text: "In the demo" }) : null)));
     }
   }

@@ -251,6 +251,42 @@ def hands_summary(path: Path) -> dict:
             "per_second": per_second, "left": left, "right": right}
 
 
+def rec_voice(rid: str, query: dict) -> Path:
+    """One step of one recording read aloud, for the trainer's Watch page: his recorded clip
+    for that step if there is one, else this laptop's voice. Made here, nothing is sent.
+    The recording in the lesson follows the lesson's own "Teach people" rule."""
+    lang = (query.get("lang") or [""])[0]
+    step_arg = (query.get("step") or [""])[0]
+    if rid == active_id():
+        S.require_content()
+        return S.voice_clip(lang, step_arg)[0]
+    if lang not in S.LANGS:
+        raise err(404, "Unknown language")
+    try:
+        step_id = int(step_arg)
+    except (TypeError, ValueError):
+        raise err(404, "No such step")
+    step = next((x for x in (read_labels(rid) or {}).get("steps") or []
+                 if isinstance(x, dict) and x.get("id") == step_id), None)
+    if step is None:
+        raise err(404, f"No step {step_id}")
+    for suffix in S.VOICE_SUFFIXES:
+        f = media_path(rid, "voice") / f"{lang}_{step_id}{suffix}"
+        if f.is_file():
+            return f
+    if not S.computer_voices().get(lang):
+        raise err(404, f"No {S.LANG_NAMES[lang]} voice on this laptop yet")
+    text = S.step_text(step, lang)
+    if not text:
+        raise err(404, f"No {S.LANG_NAMES[lang]} text for this step")
+    try:
+        return S.computer_clip(lang, text)
+    except Exception as e:
+        if e.__class__.__name__ == "ApiError":
+            raise
+        raise err(503, f"Could not make the {S.LANG_NAMES[lang]} voice clip")
+
+
 def hands_outline_gate() -> dict:
     """Whether hand points may be drawn now: the robot gate, the same one /api/hands follows."""
     with S.LOCK:
@@ -1406,6 +1442,8 @@ def route(handler, method: str, path: str, query: dict):
             # a summary only; hand coordinates are robot data, behind the robot gate
             p = data_path(rid, "hands.json")
             return hands_summary(p) if p.is_file() else hands_summary(Path("/nonexistent"))
+        if parts[1:] == ["voice"]:
+            return rec_voice(rid, query)
         if parts[1:] == ["hands", "outline"]:
             # Hand points are robot data: for every recording, the one in the lesson or one
             # still being added, they follow the robot gate exactly like /api/hands.
