@@ -1,0 +1,61 @@
+{
+  "what": "His hands cut out on black, held still and centred, for the learner's table view. Pixels only: no hand coordinates in the video or in this file.",
+  "width": 1280,
+  "height": 800,
+  "fps": 30.0,
+  "frames": 900,
+  "frames_with_hands": 576,
+  "m_per_px": 0.001,
+  "m_per_px_note": "About 1 mm per pixel: each frame is scaled so his palm is a typical 9.5 cm, so his hands keep one size. Not measured.",
+  "scale_source": "palm",
+  "hold": "steady",
+  "hold_note": "His hands are centred at real size and move smoothly; the head camera's tilt is turned back (optical flow on the table behind his hands), so his head movement does not show.",
+  "steps": [
+    {
+      "id": 1,
+      "start": 0.0,
+      "end": 10.0,
+      "box": [
+        552,
+        321,
+        729,
+        526
+      ]
+    },
+    {
+      "id": 2,
+      "start": 10.0,
+      "end": 12.0,
+      "box": [
+        0,
+        0,
+        1280,
+        800
+      ]
+    },
+    {
+      "id": 3,
+      "start": 12.0,
+      "end": 21.0,
+      "box": [
+        552,
+        314,
+        735,
+        527
+      ]
+    },
+    {
+      "id": 4,
+      "start": 21.0,
+      "end": 30.0,
+      "box": [
+        560,
+        311,
+        743,
+        529
+      ]
+    }
+  ],
+  "steps_note": "Per step, one box (output pixels) his hands stay inside, so the table view can fit them on screen. Not hand positions.",
+  "made": "2026-12-17T04:23:21+00:00"
+}

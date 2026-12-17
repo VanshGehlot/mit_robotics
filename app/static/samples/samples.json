@@ -1,1 +1,44 @@
-{"samples": []}
+{
+  "samples": [
+    {
+      "file": "sequin-embroidery.mp4",
+      "poster": "sequin-embroidery.jpg",
+      "title": "Sequin embroidery",
+      "kind": "Textile craft",
+      "seconds": 30,
+      "bytes": 14071540,
+      "sha256": "1f70e552b9f2359e8948008d67f8a44c8a9a11623d3807cc924ca1c459892569",
+      "prebaked": "sequin-embroidery"
+    },
+    {
+      "file": "net-flower-painting.mp4",
+      "poster": "net-flower-painting.jpg",
+      "title": "Flower painting on net",
+      "kind": "Textile craft",
+      "seconds": 60,
+      "bytes": 29982512,
+      "sha256": "14d60913cad37fef82218491e2b0a216c8536fa5710ca15887cdcaac37450901",
+      "prebaked": "net-flower-painting"
+    },
+    {
+      "file": "switch-block-contacts.mp4",
+      "poster": "switch-block-contacts.jpg",
+      "title": "Fitting contacts into a switch block",
+      "kind": "Electrical assembly",
+      "seconds": 60,
+      "bytes": 29652339,
+      "sha256": "621619a5fb0c33c6b4b1020fb2e1ee540e1a1705353a97df8c71f4bf86bcf56f",
+      "prebaked": "switch-block-contacts"
+    },
+    {
+      "file": "floor-switch-wiring.mp4",
+      "poster": "floor-switch-wiring.jpg",
+      "title": "Wiring switch blocks on the floor",
+      "kind": "Electrical wiring",
+      "seconds": 39,
+      "bytes": 20804871,
+      "sha256": "776fde21533e28f8f879ab6333a8c82d210d58a2a0c2480feab4963c6cafb462",
+      "prebaked": "floor-switch-wiring"
+    }
+  ]
+}

@@ -93,6 +93,7 @@ const waitFor = async (x, ms, what) => {
 };
 const shot = async (file) => {
   const r = await send("Page.captureScreenshot", { format: "png" });
+  mkdirSync(dirname(join(ROOT, file)), { recursive: true });  // proof/ is not in a fresh clone
   writeFileSync(join(ROOT, file), Buffer.from(r.result.data, "base64"));
 };
 const open = async (hash) => {
