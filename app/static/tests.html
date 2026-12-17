@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MueKru learner test</title>
+<link rel="stylesheet" href="/static/fonts.css">
+<link rel="stylesheet" href="/static/tests.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="brand">MueKru <span lang="th">มือครู</span> <em>Learner test</em></div>
+    <div class="bar-right">
+      <button class="pill" id="btn-present" aria-pressed="false">Present results</button>
+      <a class="pill ghost" href="/">Back to the demo</a>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="card form" id="form-card">
+      <h2>Add a result</h2>
+      <details class="how">
+        <summary>How to run the test</summary>
+        <ol>
+          <li>Ask permission. Write no names here.</li>
+          <li>Before: they see the finished result and try once, with no help. Count the correct steps.</li>
+          <li>They use the MueKru lesson once, in their own language.</li>
+          <li>After: they try again without the lesson. The same trainer counts the same steps.</li>
+          <li>Save it here, even if they did worse.</li>
+        </ol>
+      </details>
+
+      <div class="field">
+        <span class="label">Language they learned in</span>
+        <div class="seg" id="lang"></div>
+      </div>
+
+      <div class="field two">
+        <div>
+          <span class="label">Steps right before</span>
+          <div class="stepper" data-for="before">
+            <button data-d="-1" aria-label="One less">-</button><b id="before">0</b><button data-d="1" aria-label="One more">+</button>
+          </div>
+        </div>
+        <div>
+          <span class="label">Steps right after</span>
+          <div class="stepper" data-for="after">
+            <button data-d="-1" aria-label="One less">-</button><b id="after">0</b><button data-d="1" aria-label="One more">+</button>
+          </div>
+        </div>
+      </div>
+      <p class="of" id="of"></p>
+
+      <div class="field two">
+        <label>
+          <span class="label">Minutes with the lesson</span>
+          <input id="minutes" type="number" min="0" max="180" step="0.5" inputmode="decimal" placeholder="Optional">
+        </label>
+        <label>
+          <span class="label">Note</span>
+          <input id="note" type="text" maxlength="200" placeholder="Optional. No names">
+        </label>
+      </div>
+
+      <button class="save" id="btn-save">Save result</button>
+      <p class="msg" id="msg" role="status"></p>
+    </section>
+
+    <section class="card results">
+      <div class="results-head">
+        <h2>Every result</h2>
+        <span class="count" id="count"></span>
+      </div>
+      <div id="rows"></div>
+      <p class="summary" id="summary"></p>
+      <p class="limit">It's a small test, and some improvement comes from simply trying twice.</p>
+    </section>
+  </main>
+
+<script src="/static/tests.js"></script>
+</body>
+</html>

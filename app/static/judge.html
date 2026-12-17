@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MueKru: may robots learn?</title>
+<link rel="stylesheet" href="/static/fonts.css">
+<style>
+  :root { --ink: #15211d; --muted: #66736e; --paper: #f5f4ef; --yes: #0f4a3a; --no: #b32a44; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink);
+    font-family: "Bai Jamjuree", "Noto Sans Myanmar", system-ui, sans-serif; overflow: hidden; }
+  main { height: 100%; display: grid; grid-template-rows: auto 1fr auto; padding: 5vh 5vw 4vh; gap: 4vh; }
+  header { text-align: center; }
+  .k { font-size: 2.2vh; color: var(--muted); font-weight: 500; }
+  h1 { margin: 1.2vh 0 0; font-size: 7.4vh; line-height: 1.08; letter-spacing: -0.01em; }
+  h1 .th { display: block; font-size: 4.6vh; font-weight: 500; color: var(--muted); margin-top: 1.2vh; }
+  .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 4vw; min-height: 0; }
+  button { border: 0; border-radius: 3vh; font: inherit; color: #fff; cursor: pointer; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 1.5vh; transition: transform 120ms ease, box-shadow 200ms ease, opacity 200ms; }
+  button:active { transform: scale(0.985); }
+  button b { font-size: 16vh; line-height: 1; font-weight: 700; }
+  button span { font-size: 3.6vh; font-weight: 500; opacity: 0.9; }
+  button small { font-size: 2.2vh; opacity: 0.75; }
+  #yes { background: var(--yes); }
+  #no { background: var(--no); }
+  body.is-yes #yes, body.is-no #no { box-shadow: 0 0 0 1.2vh #fff, 0 0 0 2vh var(--ink); }
+  body.is-yes #no, body.is-no #yes { opacity: 0.45; }
+  footer { display: flex; justify-content: space-between; align-items: center; font-size: 2.3vh; color: var(--muted); }
+  #state { font-weight: 600; color: var(--ink); }
+  .tag { display: inline-block; padding: 0.4vh 1.2vh; border-radius: 1vh; background: #fdf1d6; color: #8a5c05; font-weight: 600; margin-right: 1.5vh; }
+  .tag[hidden] { display: none; }
+  #msg { color: var(--no); font-weight: 600; }
+  kbd { font: 600 0.85em ui-monospace, Menlo, monospace; border: 1px solid rgba(0,0,0,0.25); border-radius: 0.6vh; padding: 0 0.6vh; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="k">You decide for him. Press one.</div>
+    <h1>May robots learn from his hands?<span class="th" lang="th">ให้หุ่นยนต์เรียนรู้จากมือของเขาได้ไหม</span></h1>
+  </header>
+  <div class="btns">
+    <button id="yes" type="button"><b>Yes</b><span lang="th">ได้</span><small>Robots may learn <kbd>Y</kbd></small></button>
+    <button id="no" type="button"><b>No</b><span lang="th">ไม่ได้</span><small>Robots get nothing <kbd>N</kbd></small></button>
+  </div>
+  <footer>
+    <div><span class="tag" id="sim" hidden>Simulated on stage</span><span id="state">Loading</span> <span id="msg"></span></div>
+    <div><kbd>F</kbd> full screen &nbsp; <kbd>Esc</kbd> back</div>
+  </footer>
+</main>
+<script>
+"use strict";
+(() => {
+  const $ = (id) => document.getElementById(id);
+  let busy = false;
+  function show(s) {
+    const live = !!(s.state && s.state.consent_live && s.state.consent_live.robot);
+    document.body.classList.toggle("is-yes", live);
+    document.body.classList.toggle("is-no", !live);
+    $("sim").hidden = !s.simulated;
+    $("state").textContent = s.robot_open ? "Robot side open" : live ? "Yes. " + (s.reason || "") : "No. Robots get nothing from his recording.";
+  }
+  async function poll() {
+    try { const r = await fetch("/api/state", { cache: "no-store" }); if (r.ok) show(await r.json()); } catch (e) { $("state").textContent = "The app is not answering"; }
+    setTimeout(poll, 800);
+  }
+  async function choose(value) {
+    if (busy) return;
+    busy = true; $("msg").textContent = "";
+    try {
+      const r = await fetch("/api/consent", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "robot", value }) });
+      const b = await r.json().catch(() => ({}));
+      if (!r.ok) $("msg").textContent = b.error || `Not saved (${r.status})`;
+      else if (b.state) show(b);
+    } catch (e) { $("msg").textContent = "The app is not answering"; }
+    busy = false;
+  }
+  $("yes").addEventListener("click", () => choose(true));
+  $("no").addEventListener("click", () => choose(false));
+  addEventListener("keydown", (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.key.toLowerCase();
+    if (k === "y") choose(true);
+    else if (k === "n") choose(false);
+    else if (k === "f") { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); }
+    else if (e.key === "Escape") location.href = "/";
+    else return;
+    e.preventDefault();
+  });
+  poll();
+})();
+</script>
+</body>
+</html>

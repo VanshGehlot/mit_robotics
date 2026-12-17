@@ -1,0 +1,8 @@
+{
+  "name": "muekru-pitch",
+  "private": true,
+  "description": "Builds MueKru_pitch.pptx. Run: npm install, then node build_deck.js",
+  "dependencies": {
+    "pptxgenjs": "^3.12.0"
+  }
+}

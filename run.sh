@@ -1,0 +1,77 @@
+#!/bin/bash
+# Start the MueKru demo. One command, works offline.
+#   ./run.sh               start and open the browser
+#   ./run.sh --rehearsal   passes are saved as rehearsal and not counted
+#   ./run.sh --simulated   rehearse as if the worker said yes, while his real
+#                          answers are not in. Every page says SIMULATED, passes
+#                          are rehearsal, and the download stays shut
+#   ./run.sh --stage       stage lesson: the learner is tested on steps 3, 4 and 5
+#                          only, in Thai, Burmese or English. Its pass never counts
+#                          for the full lesson. Add --simulated if his answers are not in
+#   ./run.sh --no-open     start without opening the browser
+#   ./run.sh --kiosk       stage mode: full screen Chrome window, voice plays
+#                          without a click, no translate pop up, screen stays awake
+set -eu
+cd "$(dirname "$0")"
+
+PORT=8790
+URL="http://127.0.0.1:$PORT"
+OPEN=1
+KIOSK=0
+SERVER_ARGS=""
+
+for arg in "$@"; do
+  case "$arg" in
+    --rehearsal) SERVER_ARGS="$SERVER_ARGS --rehearsal" ;;
+    --simulated) SERVER_ARGS="$SERVER_ARGS --simulated" ;;
+    --stage) SERVER_ARGS="$SERVER_ARGS --stage" ;;
+    --stage=*) SERVER_ARGS="$SERVER_ARGS $arg" ;;
+    --no-open) OPEN=0 ;;
+    --kiosk) KIOSK=1 ;;
+    *) echo "Unknown option: $arg (use --rehearsal, --simulated, --stage, --no-open or --kiosk)"; exit 2 ;;
+  esac
+done
+
+if [ -x .venv/bin/python ]; then PY=.venv/bin/python; else PY=python3; fi
+
+open_page() {
+  if [ "$KIOSK" = 1 ] && [ -d "/Applications/Google Chrome.app" ]; then
+    # A separate Chrome profile, so the presenter's own tabs and pop ups stay out of it.
+    open -na "Google Chrome" --args --user-data-dir="${TMPDIR:-/tmp}/muekru-kiosk" \
+      --app="$URL" --start-fullscreen --autoplay-policy=no-user-gesture-required \
+      --disable-features=Translate --no-first-run --no-default-browser-check
+  else
+    open "$URL"
+  fi
+}
+
+if curl -fs "$URL/api/health" >/dev/null 2>&1; then
+  echo "MueKru is already running at $URL"
+  [ "$OPEN" = 1 ] && open_page
+  exit 0
+fi
+
+# shellcheck disable=SC2086
+"$PY" app/server.py --port "$PORT" $SERVER_ARGS &
+PID=$!
+trap 'kill "$PID" 2>/dev/null; wait "$PID" 2>/dev/null; echo; echo "MueKru stopped."' INT TERM
+
+ready=0
+for _ in $(seq 1 100); do
+  if curl -fs "$URL/api/health" >/dev/null 2>&1; then ready=1; break; fi
+  if ! kill -0 "$PID" 2>/dev/null; then break; fi
+  sleep 0.1
+done
+if [ "$ready" != 1 ]; then
+  echo "MueKru did not start. See the message above."
+  kill "$PID" 2>/dev/null || true
+  exit 1
+fi
+
+echo "Open $URL   (press H in the page for presenter keys, Ctrl-C here to stop)"
+if [ "$KIOSK" = 1 ]; then
+  caffeinate -dims -w "$PID" &  # keep the screen awake while the app runs
+  echo "Stage mode: full screen Chrome, screen kept awake. Quit that Chrome window with Cmd Q."
+fi
+[ "$OPEN" = 1 ] && open_page
+wait "$PID"

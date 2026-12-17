@@ -1,0 +1,19 @@
+/* Table view: black, nothing but his real hands. Text is dim and fades away. */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #000; color: rgba(255, 255, 255, 0.6); font-family: "Bai Jamjuree", system-ui, sans-serif; cursor: none; }
+body.show-cursor { cursor: default; }
+[hidden] { display: none !important; }
+.layer { position: fixed; left: 50%; top: 50%; transform-origin: 0 0; transition: opacity 250ms ease, transform 700ms ease; }
+.layer video, .layer canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.layer video { object-fit: fill; background: #000; }
+#ruler { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.tag { position: fixed; left: 24px; top: 20px; padding: 4px 12px; border-radius: 6px; border: 1px solid rgba(240, 180, 60, 0.6); color: #f0b43c; font-size: 18px; font-weight: 600; letter-spacing: 0.02em; }
+.msg { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; font-size: 26px; line-height: 1.5; color: rgba(255, 255, 255, 0.6); padding: 40px; white-space: pre-line; }
+.hud { position: fixed; left: 24px; bottom: 20px; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 14px; color: rgba(255, 255, 255, 0.45); opacity: 0; transition: opacity 600ms ease; white-space: pre; }
+.hud.on { opacity: 1; transition: none; }
+.help { position: fixed; right: 28px; top: 28px; width: 540px; padding: 22px 26px; border-radius: 12px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.14); color: rgba(255, 255, 255, 0.8); }
+.help h2 { font-size: 22px; color: #fff; margin-bottom: 6px; }
+.help p { font-size: 16px; margin-bottom: 12px; }
+.help dl { display: grid; grid-template-columns: 130px 1fr; gap: 6px 14px; font-size: 16px; }
+.help dt { font-weight: 600; color: #fff; }
+.help .small { font-size: 14px; color: rgba(255, 255, 255, 0.55); margin: 12px 0 0; }

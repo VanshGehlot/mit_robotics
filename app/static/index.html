@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="en" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MueKru</title>
+<link rel="stylesheet" href="/static/fonts.css">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div id="stage">
+
+  <header id="topbar">
+    <div class="brand"><span class="brand-en">MueKru</span><span class="brand-th" lang="th">มือครู</span></div>
+    <nav class="rail" id="rail" aria-label="Screens">
+      <button data-screen="1"><b>1</b>Recording</button>
+      <button data-screen="2"><b>2</b>Review</button>
+      <button data-screen="3"><b>3</b>Learn</button>
+      <a class="rail-link" href="/static/lab.html"><b>4</b>Robot lab</a>
+      <button data-screen="4"><b>5</b>Worker</button>
+      <button data-screen="5"><b>6</b>Thanks</button>
+    </nav>
+    <div class="tags">
+      <span class="tag warn" id="tag-offline" hidden>Server not answering</span>
+      <span class="tag warn" id="tag-placeholder" hidden>Placeholder labels</span>
+      <span class="tag" id="tag-consent" hidden>Consent not entered</span>
+      <span class="tag sim" id="tag-sim" hidden>Simulated consent</span>
+      <span class="tag" id="tag-rehearsal" hidden>Rehearsal</span>
+      <span class="tag" id="tag-saved" hidden>Saved run</span>
+    </div>
+    <div class="hosts" title="Built at the AI and Robotics Hackathon 2026, hosted by Bangkok Bank and the MIT Media Lab">
+      <span class="hosts-k">Hosted by</span>
+      <img class="host-bbl" src="/static/brand/bangkok-bank.png" alt="Bangkok Bank">
+      <i class="host-sep" aria-hidden="true"></i>
+      <img class="host-ml" src="/static/brand/mit-media-lab.svg" alt="MIT Media Lab">
+    </div>
+  </header>
+
+  <div id="band"><span class="band-n" id="band-n"></span><span id="band-text"></span><span class="band-meta" id="band-meta"></span><button class="band-next" id="band-next" type="button" hidden></button></div>
+
+  <main id="screens">
+
+    <!-- 1. The recording -->
+    <section class="screen" data-screen="1">
+      <div class="s1">
+        <div class="s1-left">
+          <figure class="s1-media">
+            <video id="v1" src="/media/clip.mp4" poster="/media/poster.jpg" muted playsinline loop preload="metadata"></video>
+            <div class="hud hud-tl"><i class="rec-dot"></i>Original recording<span class="hud-sub">his camera, first person</span></div>
+            <div class="hud hud-tr" id="v1-tc">00:00.0</div>
+            <figcaption>
+              <span class="chip dark">Original recording</span>
+              <span class="caption" id="clip-caption"></span>
+            </figcaption>
+            <div class="scrub"><i id="v1-bar"></i></div>
+          </figure>
+          <div class="spec" id="s1-spec"></div>
+        </div>
+        <div class="s1-side">
+          <div class="kicker">A skilled worker records a job once</div>
+          <h1 class="hero">One recording.<br><span>Two students.</span></h1>
+          <p class="lede">He decides who may learn from it.</p>
+
+          <div class="perm" id="perm-lesson">
+            <div class="perm-icon person" aria-hidden="true">
+              <svg viewBox="0 0 48 48"><circle cx="24" cy="15" r="8"/><path d="M8 42c1.5-9 8-14 16-14s14.5 5 16 14"/></svg>
+            </div>
+            <div class="perm-body">
+              <div class="perm-k">Student 1</div>
+              <div class="perm-title">Teach people</div>
+              <div class="perm-note" id="sw-lesson-note"></div>
+            </div>
+            <button class="switch" id="sw-lesson" role="switch" aria-checked="false" aria-label="Teach people"><span class="knob"></span></button>
+          </div>
+
+          <div class="perm-link"><i></i>Student 2 opens only after Student 1 passes every step</div>
+          <div class="perm" id="perm-robot">
+            <div class="perm-icon data" aria-hidden="true">
+              <svg viewBox="0 0 48 48"><path d="M8 36 L18 22 L28 30 L40 12"/><circle cx="8" cy="36" r="3.5"/><circle cx="18" cy="22" r="3.5"/><circle cx="28" cy="30" r="3.5"/><circle cx="40" cy="12" r="3.5"/></svg>
+            </div>
+            <div class="perm-body">
+              <div class="perm-k">Student 2</div>
+              <div class="perm-title">Teach robots</div>
+              <div class="perm-note" id="sw-robot-note"></div>
+            </div>
+            <button class="switch" id="sw-robot" role="switch" aria-checked="false" aria-label="Teach robots"><span class="knob"></span></button>
+          </div>
+
+          <p class="consent-line" id="consent-note"></p>
+          <a class="add-rec" href="/onboard">Add a recording</a>
+          <p class="event-line">Built at the AI and Robotics Hackathon 2026, Bangkok. Future of Work track.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Review -->
+    <section class="screen" data-screen="2">
+      <div class="s2">
+        <div class="s2-left">
+          <div class="s2-video">
+            <video id="v2" src="/media/clip.mp4" muted playsinline preload="metadata"></video>
+            <button class="play-btn" id="btn-play2" aria-label="Play or pause">
+              <svg viewBox="0 0 24 24" class="i-play"><path d="M8 5v14l11-7z"/></svg>
+              <svg viewBox="0 0 24 24" class="i-pause"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
+            </button>
+          </div>
+          <div class="timeline" id="tl2"><div class="tl-segs" id="tl2-segs"></div><div class="tl-head" id="tl2-head"></div></div>
+          <div class="tl-scale"><span>0:00</span><span id="tl2-end"></span></div>
+          <div class="approve-summary">
+            <div class="as-count" id="review-count"></div>
+            <div class="meter"><i id="review-meter"></i></div>
+            <p class="as-note">Steps not yet approved show a Draft tag in the lesson.</p>
+          </div>
+        </div>
+        <div class="s2-right">
+          <div class="s2-head">
+            <span class="badge" id="draft-badge"></span>
+            <span class="s2-hint">Click a step to play it. Edit fixes text and times.</span>
+          </div>
+          <div class="review-list" id="review-list"></div>
+          <div class="savebar" id="savebar" hidden>
+            <span id="save-status">Unsaved changes</span>
+            <button class="btn ghost" id="btn-discard">Discard</button>
+            <button class="btn gold" id="btn-save">Save changes</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Split screen -->
+    <section class="screen" data-screen="3">
+      <div class="s3">
+
+        <div class="panel person" id="person-panel">
+          <div class="panel-head">
+            <div>
+              <div class="kicker">Student 1<span class="stage-chip" id="stage-chip" hidden></span></div>
+              <div class="panel-title">A person learns</div>
+            </div>
+            <div class="seg" id="lang-picker" role="group" aria-label="Language">
+              <button data-lang="th" lang="th">ไทย</button>
+              <button data-lang="my" lang="my">မြန်မာ</button>
+              <button data-lang="en">English</button>
+            </div>
+          </div>
+          <div class="video-wrap" id="lesson-wrap">
+            <video id="v3" src="/media/clip.mp4" muted playsinline preload="auto"></video>
+            <span class="step-badge" id="step-count"></span>
+            <div class="loop-bar"><i id="loop-bar"></i></div>
+            <div class="vid-tools">
+              <div class="speed" id="speed" role="group" aria-label="Video speed">
+                <button data-speed="1">1x</button><button data-speed="0.75">0.75x</button><button data-speed="0.5">0.5x</button><button data-speed="0.25">0.25x</button>
+              </div>
+              <button class="vid-full" id="btn-full" aria-label="Full size" title="Full size (Z)">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+              </button>
+            </div>
+            <div class="full-caption" id="full-caption"></div>
+            <div class="off-cover" id="lesson-off" hidden>
+              <div>Teach people is off.</div>
+              <small>Turn it on in screen 1.</small>
+            </div>
+          </div>
+          <div class="lesson">
+            <div class="lesson-meta">
+              <span class="draft-tag" id="draft-tag" hidden>Draft</span>
+              <span class="not-ready" id="not-ready"></span>
+            </div>
+            <div class="instruction" id="instruction"></div>
+            <div class="check-line" id="check-line"></div>
+            <div class="voice-row">
+              <button class="btn voice-btn" id="btn-voice" aria-label="Read this step aloud">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path class="spk" d="M4 9.5h4l5-4v13l-5-4H4z"/><path class="w1" d="M16.5 9a4 4 0 0 1 0 6"/><path class="w2" d="M19 6.5a7.5 7.5 0 0 1 0 11"/></svg>
+                <span id="voice-label">Listen</span>
+              </button>
+              <button class="auto-voice" id="btn-auto-voice" aria-pressed="false"><i></i>Read each step aloud</button>
+              <span class="voice-note" id="voice-note"></span>
+            </div>
+            <audio id="voice" preload="auto"></audio>
+          </div>
+          <div class="person-foot">
+            <div class="stepper" id="checklist"></div>
+            <div class="nav-btns">
+              <button class="btn ghost" id="btn-back" aria-label="Previous step">Back</button>
+              <button class="btn" id="btn-next" aria-label="Next step">Next</button>
+            </div>
+          </div>
+          <div class="pass-banner" id="pass-banner" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+            <span id="pass-line"></span>
+            <span class="pass-next" id="pass-next"></span>
+          </div>
+          <div class="steps-done" id="steps-done"></div>
+        </div>
+
+        <aside class="gate" id="gate">
+          <svg id="garland" viewBox="0 0 220 220" aria-hidden="true"></svg>
+          <div class="eq">
+            <div class="eq-card" id="eq-learner">
+              <div class="eq-k">Learner</div>
+              <div class="eq-v" id="eq-learner-v"></div>
+            </div>
+            <div class="eq-op">and</div>
+            <div class="eq-card" id="eq-worker">
+              <div class="eq-k">Worker</div>
+              <div class="eq-v" id="eq-worker-v"></div>
+            </div>
+            <div class="eq-op">gives</div>
+            <div class="eq-card" id="eq-robot">
+              <div class="eq-k">Robot data</div>
+              <div class="eq-v" id="eq-robot-v"></div>
+            </div>
+          </div>
+        </aside>
+
+        <div class="panel robot" id="robot-panel">
+          <div class="panel-head">
+            <div>
+              <div class="kicker">Student 2</div>
+              <div class="panel-title">A robot learns</div>
+            </div>
+            <span class="consent-chip" id="consent-chip"></span>
+          </div>
+          <div class="robot-sub">No robot is trained in this demo.</div>
+          <div class="video-wrap dark view-twin" id="robot-stage">
+            <canvas id="twin-canvas"></canvas>
+            <canvas id="robot-canvas"></canvas>
+            <span class="view-cap" id="view-cap"></span>
+            <span class="pip-tag" id="pip-tag"></span>
+            <span class="saved-label" id="saved-label" hidden>Saved run</span>
+            <div class="lock-cover" id="lock-cover">
+              <div class="ring-wrap">
+                <svg class="ring" viewBox="0 0 160 160" aria-hidden="true">
+                  <circle class="ring-bg" cx="80" cy="80" r="70"></circle>
+                  <circle class="ring-fg" id="ring-fg" cx="80" cy="80" r="70"></circle>
+                </svg>
+                <svg class="padlock" viewBox="0 0 64 64" aria-hidden="true">
+                  <rect x="14" y="29" width="36" height="27" rx="4"></rect>
+                  <path d="M21 29 V20 a11 11 0 0 1 22 0 V29"></path>
+                </svg>
+              </div>
+              <div class="lock-text" id="lock-text"></div>
+              <div class="lock-sub" id="lock-sub"></div>
+              <div class="sim" id="sim" hidden><span class="chip rose">Simulated on stage</span><span id="sim-text"></span></div>
+            </div>
+          </div>
+          <div class="timeline dark" id="tl3"><div class="tl-segs" id="tl3-segs"></div><div class="tl-head" id="tl3-head"></div></div>
+          <div class="readout" id="readout">
+            <span><em>t</em><b id="ro-t">-</b></span>
+            <span><em>step</em><b id="ro-step">-</b></span>
+            <span><em>hands</em><b id="ro-hands">-</b></span>
+            <span class="ro-3d"><em>thumb to index</em><b id="ro-3d">-</b></span>
+          </div>
+          <div class="pack">
+            <div class="kicker">What a robot lab gets, only after a pass</div>
+            <ul id="pack-list"></ul>
+          </div>
+          <div class="robot-foot">
+            <span class="legend"><i class="dot left"></i>Left hand <i class="dot right"></i>Right hand</span>
+            <a class="btn ghost lab-link" href="/static/lab.html">Open full view</a>
+            <button class="btn gold" id="btn-export" disabled></button>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- 4. Worker page -->
+    <section class="screen" data-screen="4">
+      <div class="s4">
+        <div class="card worker-card">
+          <img src="/media/poster.jpg" alt="The worker's hands at his bench">
+          <div class="worker-meta">
+            <div class="kicker">The teacher</div>
+            <div class="worker-name" id="w-name">Skilled worker</div>
+            <div class="worker-skill" id="w-skill"></div>
+            <div class="worker-consent" id="w-consent"></div>
+          </div>
+        </div>
+        <div class="s4-mid">
+        <div class="card count-card">
+          <div class="kicker">Learners who passed with his lesson</div>
+          <div class="count" id="w-count">0</div>
+          <div class="count-label" id="w-count-label">learners passed</div>
+          <div class="count-note">Counted from real passes. Rehearsals are not counted.</div>
+        </div>
+        <div class="card rec-card">
+            <div class="kicker">His recording</div>
+            <div class="rec-stats">
+              <div><b id="r-len">-</b><span>seconds</span></div>
+              <div><b id="r-steps">-</b><span>steps</span></div>
+              <div><b id="r-ok">-</b><span>approved</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="s4-right">
+          <div class="card uses-card">
+            <div class="card-head"><div class="kicker">His answers</div><span class="card-meta" id="w-signed"></span></div>
+            <div class="answers" id="w-answers"></div>
+            <div class="live-row">On stage now: people <b class="pill" id="w-people"></b>, robots <b class="pill" id="w-robots"></b></div>
+            <div class="w-log" id="w-log"></div>
+          </div>
+          <div class="card earn-card">
+            <span class="stamp">Mockup</span>
+            <div class="kicker">Earnings</div>
+            <div class="use-row"><span>Per learner who passes</span><span class="muted">Not set yet</span></div>
+            <div class="use-row"><span>Per robot licence</span><span class="muted">Not set yet</span></div>
+            <p class="small">Mockup only. This app makes no payments.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. Ending -->
+    <section class="screen" data-screen="5">
+      <div class="s5">
+        <div class="s5-video">
+          <video id="v5" playsinline preload="metadata"></video>
+          <button class="btn gold play-over" id="btn-play5" hidden>Play</button>
+        </div>
+        <div class="s5-text">
+          <svg class="garland-mini" id="garland5" viewBox="0 0 220 220" aria-hidden="true"></svg>
+          <div class="kicker">One recording. Two students.</div>
+          <div class="s5-line" id="s5-line"></div>
+          <div class="s5-sub" id="s5-sub"></div>
+          <div class="students">
+            <div class="stu" id="stu-person">
+              <div class="stu-k">Student 1 <span>People</span></div>
+              <div class="stu-v" id="stu-person-v">0</div>
+              <div class="stu-n" id="stu-person-n"></div>
+            </div>
+            <div class="stu" id="stu-robot">
+              <div class="stu-k">Student 2 <span>Robots</span></div>
+              <div class="stu-v" id="stu-robot-v"></div>
+              <div class="stu-n" id="stu-robot-n"></div>
+            </div>
+          </div>
+          <div class="s5-foot">He decides who learns from his hands.</div>
+          <div class="s5-hosts">
+            <span>Built at the AI and Robotics Hackathon 2026, hosted by</span>
+            <img class="host-bbl" src="/static/brand/bangkok-bank.png" alt="Bangkok Bank">
+            <span class="and">and</span>
+            <img class="host-ml" src="/static/brand/mit-media-lab.svg" alt="MIT Media Lab">
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <div id="help" hidden>
+    <h2>Presenter keys</h2>
+    <dl>
+      <dt>Right, Page Down</dt><dd>Next screen, in the order below</dd>
+      <dt>Left, Page Up</dt><dd>Previous screen</dd>
+      <dt>1 to 6</dt><dd>Recording, Review, Learn, Robot lab, Worker, Thanks. Same keys on every page</dd>
+      <dt>N or Down</dt><dd>Next lesson step</dd>
+      <dt>B or Up</dt><dd>Previous lesson step</dd>
+      <dt>T</dt><dd>Tick the next step, then show the step after it</dd>
+      <dt>U</dt><dd>Untick the last step</dd>
+      <dt>C</dt><dd>Robot permission on or off</dd>
+      <dt>L</dt><dd>Next language</dd>
+      <dt>P</dt><dd>Read this step aloud</dd>
+      <dt>A</dt><dd>Read each step aloud, on or off</dd>
+      <dt>G</dt><dd>Swap robot twin and his video</dd>
+      <dt>Space</dt><dd>Play or pause</dd>
+      <dt>Shift R</dt><dd>Reset to the start</dd>
+      <dt>S</dt><dd>Load the saved run</dd>
+      <dt>Shift S</dt><dd>Save this run as the saved run</dd>
+      <dt>F</dt><dd>Full screen</dd>
+      <dt>H</dt><dd>Show or hide this help</dd>
+      <dt>E</dt><dd>Show every learner test result. Esc comes back</dd>
+      <dt>V</dt><dd>Robot lab (same as 4). Esc comes back</dd>
+      <dt>J</dt><dd>Judge page: full screen Yes or No for robots. Esc comes back</dd>
+      <dt>D</dt><dd>Table view: his hands only, life size, on black, for a projector over the learner's table</dd>
+      <dt>Z</dt><dd>Lesson video full size, or back</dd>
+      <dt>Comma, period</dt><dd>Lesson video slower or faster</dd>
+      <dt>O</dt><dd>Add a recording: upload, consent, steps</dd>
+      <dt>/tests</dt><dd>Learner test page for the trainer: score before and after</dd>
+    </dl>
+  </div>
+  <div id="toast" hidden></div>
+</div>
+<script src="/static/nav.js"></script>
+<script src="/static/episodes.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

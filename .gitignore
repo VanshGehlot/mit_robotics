@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+.DS_Store
+# Recordings, hand data and proof files stay on the laptop. They are never committed.
+data/
+media/
+proof/
+*.pptx
+pitch/render/
+pitch/assets/poster.jpg
