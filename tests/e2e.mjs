@@ -341,7 +341,14 @@ async function resetTo3(page, port) {
   await page.waitFor(`${DOM.screen} === 1 && ${DOM.ticksDone} === 0`, 5000, "reset");
   await page.key("3");
   await waitScreen(page, 3);
-  const st = await api(port, "/api/state");
+  let st = await api(port, "/api/state");
+  if (st.content_open === false) {
+    // "Teach people" is off after a reset when his answers are not in. His clip
+    // and his steps are then not shown at all, so the presenter turns it on first.
+    await api(port, "/api/consent", "POST", { kind: "lesson", value: true });
+    await page.waitFor(`document.querySelectorAll("#checklist .chip-step").length > 0`, 5000, "steps shown after Teach people is on");
+    st = await api(port, "/api/state");
+  }
   return st;
 }
 async function tickN(page, port, n) {

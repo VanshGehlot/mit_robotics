@@ -13,7 +13,8 @@
     font-family: "Bai Jamjuree", "Noto Sans Myanmar", system-ui, sans-serif; overflow: hidden; }
   main { height: 100%; display: grid; grid-template-rows: auto 1fr auto; padding: 5vh 5vw 4vh; gap: 4vh; }
   header { text-align: center; }
-  .k { font-size: 2.2vh; color: var(--muted); font-weight: 500; }
+  .k { font-size: 3.4vh; color: var(--ink); font-weight: 600; }
+  .k .th { display: block; font-size: 2.6vh; font-weight: 500; color: var(--muted); margin-top: 0.4vh; }
   h1 { margin: 1.2vh 0 0; font-size: 7.4vh; line-height: 1.08; letter-spacing: -0.01em; }
   h1 .th { display: block; font-size: 4.6vh; font-weight: 500; color: var(--muted); margin-top: 1.2vh; }
   .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 4vw; min-height: 0; }
@@ -38,8 +39,8 @@
 <body>
 <main>
   <header>
-    <div class="k">You decide for him. Press one.</div>
-    <h1>May robots learn from his hands?<span class="th" lang="th">ให้หุ่นยนต์เรียนรู้จากมือของเขาได้ไหม</span></h1>
+    <div class="k">Imagine these are your hands.<span class="th" lang="th">ลองนึกว่านี่คือมือของคุณ</span></div>
+    <h1>May robots learn from them?<span class="th" lang="th">ให้หุ่นยนต์เรียนรู้จากมือคู่นี้ได้ไหม</span></h1>
   </header>
   <div class="btns">
     <button id="yes" type="button"><b>Yes</b><span lang="th">ได้</span><small>Robots may learn <kbd>Y</kbd></small></button>
@@ -57,10 +58,14 @@
   let busy = false;
   function show(s) {
     const live = !!(s.state && s.state.consent_live && s.state.consent_live.robot);
-    document.body.classList.toggle("is-yes", live);
-    document.body.classList.toggle("is-no", !live);
+    // Both buttons stay full colour until someone has pressed one in this run.
+    const run = s.state && s.state.run_id;
+    const pressed = (s.permission_log || []).some((p) => p.kind === "robot" && p.run_id === run);
+    document.body.classList.toggle("is-yes", pressed && live);
+    document.body.classList.toggle("is-no", pressed && !live);
     $("sim").hidden = !s.simulated;
-    $("state").textContent = s.robot_open ? "Robot side open" : live ? "Yes. " + (s.reason || "") : "No. Robots get nothing from his recording.";
+    $("state").textContent = !pressed ? "Waiting for your answer"
+      : s.robot_open ? "Robot side open" : live ? "Yes. " + (s.reason || "") : "No. Robots get nothing from these hands.";
   }
   async function poll() {
     try { const r = await fetch("/api/state", { cache: "no-store" }); if (r.ok) show(await r.json()); } catch (e) { $("state").textContent = "The app is not answering"; }

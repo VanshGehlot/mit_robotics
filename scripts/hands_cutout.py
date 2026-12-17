@@ -31,6 +31,10 @@ BONES = [(0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7), (7, 8), (5, 9),
 PALM = [0, 1, 2, 5, 9, 13, 17]
 HOLD = 3          # frames a mask is kept when the tracker drops a hand
 SMOOTH = 0.35     # share of the previous mask, against flicker
+FREEZE_S = 1.0    # a longer drop: hold the last good picture this long, never a black frame
+FADE_OUT_S = 0.5  # after that his hands are really gone, so fade to black
+CROSS_S = 0.2     # when the tracker finds his hands again, fade from the held picture to the new one
+WORK_PAD = 0.9    # work area steps: how far past his hands the picture reaches, in palm sizes
 
 
 def load_2d(path: Path, w: int, h: int) -> dict:
@@ -115,6 +119,122 @@ def hand_mask(mask: np.ndarray, pts: np.ndarray) -> float:
         cv2.circle(m8, tuple(int(v) for v in pts[i]), int(finger * 0.55), 255, -1, cv2.LINE_AA)
     np.maximum(mask, m8.astype(np.float32) / 255.0, out=mask)
     return size
+
+
+def work_area(mask: np.ndarray, hands: list, size: float) -> None:
+    """Widen the mask to the place he is working, so the part and the tool in
+    his hands stay in the picture: the area between and around his hands."""
+    pts = np.vstack(hands).astype(np.int32)
+    hull = cv2.convexHull(pts)
+    m8 = np.zeros(mask.shape, dtype=np.uint8)
+    cv2.fillConvexPoly(m8, hull, 255, lineType=cv2.LINE_AA)
+    cv2.polylines(m8, [hull], True, 255, max(3, int(size * WORK_PAD * 2)), cv2.LINE_AA)
+    np.maximum(mask, m8.astype(np.float32) / 255.0, out=mask)
+
+
+PALM_IDS = (0, 5, 9, 13, 17)
+
+
+def palm_c(pts: np.ndarray) -> np.ndarray:
+    return np.asarray(pts, dtype=np.float64)[list(PALM_IDS)].mean(axis=0)
+
+
+class Tools:
+    """Hand-traced keyframes for the part and the tool in his hands (see
+    data/tools_keyframes.json). Each keyframe shape is stored relative to the
+    hand that holds it, so between keyframes it moves with that hand, and the
+    two neighbouring keyframes are blended. Without a hand nearby it falls back
+    to plain interpolation between the keyframes."""
+
+    def __init__(self, path: Path, hands: dict, fps: float, n: int):
+        d = json.loads(path.read_text())
+        self.fps, self.n = fps, n
+        self.shaft = int(d.get("shaft_px", 9))
+        self.handle = int(d.get("handle_px", 24))
+        self.hands = hands
+        self.block = [self._key(k, {"q": np.array(k["q"], float)}) for k in d.get("block", [])]
+        self.driver = [self._key(k, {p: np.array(k[p], float) for p in ("tip", "mid", "end")}) for k in d.get("driver", [])]
+
+    def _hands_near(self, f: int):
+        for df in (0, -1, 1, -2, 2, -3, 3, -5, 5):
+            hs = self.hands.get(f + df)
+            if hs:
+                return hs
+        return []
+
+    def _key(self, k: dict, pts: dict) -> dict:
+        f = int(round(k["t"] * self.fps))
+        hs = self._hands_near(f)
+        key = {"f": f, "pts": pts, "anchor": {}}
+        for name, arr in pts.items():
+            c = arr.reshape(-1, 2).mean(axis=0)
+            if hs:
+                pc = min((palm_c(h) for h in hs), key=lambda q: float(np.linalg.norm(q - c)))
+                key["anchor"][name] = pc
+        return key
+
+    def _place(self, key: dict, i: int, name: str, want: np.ndarray):
+        """Key shape `name` moved with the hand nearest to `want` in frame i, or None."""
+        hs = self.hands.get(i) or []
+        a = key["anchor"].get(name)
+        if a is None or not hs:
+            return None
+        pc = min((palm_c(h) for h in hs), key=lambda q: float(np.linalg.norm(q - want)))
+        if np.linalg.norm(pc - want) > 220:
+            return None
+        return key["pts"][name] + (pc - a)
+
+    def _at(self, keys: list, i: int):
+        if not keys or i < keys[0]["f"] or i > keys[-1]["f"] + int(self.fps * 0.2):
+            return None
+        j = 0
+        while j + 1 < len(keys) and keys[j + 1]["f"] <= i:
+            j += 1
+        a = keys[j]
+        b = keys[j + 1] if j + 1 < len(keys) else a
+        w = 0.0 if b is a else (i - a["f"]) / max(1, b["f"] - a["f"])
+        w = min(1.0, max(0.0, w))
+        res = {}
+        for name in a["pts"]:
+            plain = a["pts"][name] * (1 - w) + b["pts"][name] * w
+            if name in a["anchor"] and name in b["anchor"]:
+                pa = a["anchor"][name] * (1 - w) + b["anchor"][name] * w
+                pa_a = self._place(a, i, name, pa)
+                pa_b = self._place(b, i, name, pa)
+                if pa_a is not None and pa_b is not None:
+                    res[name] = pa_a * (1 - w) + pa_b * w
+                    continue
+            res[name] = plain
+        return res
+
+    def _held(self, i: int, pts: np.ndarray) -> bool:
+        """Only draw a part or tool while a tracked hand is right there, so a
+        shape never floats on its own when the tracker loses his hand."""
+        hs = self.hands.get(i) or []
+        c = np.asarray(pts, float).reshape(-1, 2).mean(axis=0)
+        return any(np.linalg.norm(palm_c(h) - c) < 170 for h in hs)
+
+    def paint(self, mask: np.ndarray, i: int) -> bool:
+        m8 = np.zeros(mask.shape, dtype=np.uint8)
+        did = False
+        blk = self._at(self.block, i)
+        if blk and not self._held(i, blk["q"]):
+            blk = None
+        if blk:
+            cv2.fillConvexPoly(m8, blk["q"].astype(np.int32), 255, lineType=cv2.LINE_AA)
+            did = True
+        drv = self._at(self.driver, i)
+        if drv and not (self._held(i, drv["tip"]) or self._held(i, drv["end"])):
+            drv = None
+        if drv:
+            tip, mid, end = (tuple(int(v) for v in drv[p]) for p in ("tip", "mid", "end"))
+            cv2.line(m8, tip, mid, 255, self.shaft, cv2.LINE_AA)
+            cv2.line(m8, mid, end, 255, self.handle, cv2.LINE_AA)
+            cv2.circle(m8, end, self.handle // 2, 255, -1, cv2.LINE_AA)
+            did = True
+        if did:
+            np.maximum(mask, m8.astype(np.float32) / 255.0, out=mask)
+        return did
 
 
 OUT_W, OUT_H = 1280, 800
@@ -386,10 +506,22 @@ def main() -> int:
     ap.add_argument("--out", default=str(ROOT / "media/hands_cutout.mp4"))
     ap.add_argument("--feather", type=float, default=0.18, help="edge softness, as a share of the palm width")
     ap.add_argument("--labels", default=str(ROOT / "data/labels.json"), help="steps, for framing each step")
+    ap.add_argument("--out-mpp", type=float, default=0.001,
+                    help="output metres per pixel (default 1 mm). Larger fits a wider reach into the frame")
+    ap.add_argument("--work-steps", default="",
+                    help="step numbers where the part and the tool must stay in the picture, for example 4,5. "
+                         "In those steps the cut out keeps the area around his hands, not only his hands")
+    ap.add_argument("--tools", default="",
+                    help="hand-traced keyframes of the part and tool in his hands (JSON); "
+                         "only those pixels are added to his hands, nothing around them")
+    ap.add_argument("--dip", default="",
+                    help="START:END seconds: fade to black before START and back in after END, hiding a bad patch")
     ap.add_argument("--hold", choices=("steady", "table", "follow"), default="steady",
                     help="steady: centre his hands, real size, head tilt removed, smooth (default); "
                          "table: undo all head motion (needs a narrow lens); follow: the older hand centring")
     args = ap.parse_args()
+    global OUT_MPP
+    OUT_MPP = args.out_mpp
 
     cap = cv2.VideoCapture(args.video)
     if not cap.isOpened():
@@ -401,6 +533,11 @@ def main() -> int:
     hands = load_2d(Path(args.hands), w, h)
     sides = load_sides(Path(args.hands), w, h)
     boxes = None
+    work_ids = {x.strip() for x in args.work_steps.split(",") if x.strip()}
+    work_frames = np.zeros(n + 1, dtype=bool)
+    for st in step_ranges(Path(args.labels), n, fps):
+        if str(st["id"]) in work_ids:
+            work_frames[st["a"]:st["b"]] = True
     if args.hold == "steady":
         Ms, boxes, scale_source = steady_hold(args.video, hands, sides, Path(args.hands3d), Path(args.hands),
                                               Path(args.labels), n, w, h, fps)
@@ -409,6 +546,29 @@ def main() -> int:
                                              Path(args.labels), n, w, h, fps)
     else:
         cx, cy, mpp, scale_source = track(hands, sides, Path(args.hands3d), Path(args.hands), n, w, h, fps)
+    if boxes:
+        grow = int(WORK_PAD * PALM_LEN_M / OUT_MPP)  # the work area reaches this far past his hands
+        for b in boxes:
+            if str(b["id"]) in work_ids:
+                x0, y0, x1, y1 = b["box"]
+                b["box"] = [max(0, x0 - grow), max(0, y0 - grow), min(OUT_W, x1 + grow), min(OUT_H, y1 + grow)]
+    tools = Tools(Path(args.tools), hands, fps, n) if args.tools else None
+    dip = None
+    if args.dip:
+        a_s, b_s = (float(x) for x in args.dip.split(":"))
+        dip = (a_s, b_s, 0.15)
+
+    def dip_k(i: int) -> float:
+        if not dip:
+            return 1.0
+        t_s = i / fps
+        a_s, b_s, ramp = dip
+        if t_s < a_s - ramp or t_s > b_s + ramp:
+            return 1.0
+        if a_s <= t_s <= b_s:
+            return 0.0
+        return (a_s - t_s) / ramp if t_s < a_s else (t_s - b_s) / ramp
+
     out = Path(args.out)
     tmp = out.with_name(out.stem + ".part.mp4")
     ff = subprocess.Popen(
@@ -418,6 +578,11 @@ def main() -> int:
         stdin=subprocess.PIPE)
     prev = np.zeros((h, w), dtype=np.float32)
     last_seen, last_hands = -99, []
+    freeze_n, fade_n, cross_n = int(round(FREEZE_S * fps)), max(1, int(round(FADE_OUT_S * fps))), max(1, int(round(CROSS_S * fps)))
+    good = None          # the last picture with his hands in it
+    gap = 0              # frames since that picture
+    cross = 0            # frames left of the fade from the held picture to the new one
+    held_frames = 0
     i = shown = 0
     while True:
         ok, frame = cap.read()
@@ -432,6 +597,26 @@ def main() -> int:
         size = 0.0
         for pts in hs or []:
             size = max(size, hand_mask(cur, pts))
+        if size and work_frames[min(i, n)]:
+            work_area(cur, hs, size)
+        if size and tools is not None:
+            tools.paint(cur, i)
+        dk = dip_k(i)
+        if dk < 1.0:
+            cross = 0
+        if not size and good is not None:
+            # The tracker lost his hands. Hold the last good picture, then fade
+            # out if they stay away. The mask memory is kept for when they return.
+            gap += 1
+            held_frames += 1
+            k = 1.0 if gap <= freeze_n else max(0.0, 1.0 - (gap - freeze_n) / fade_n)
+            k = k * dk
+            out_frame = good if k >= 1.0 else (good.astype(np.float32) * k).astype(np.uint8)
+            if gap > HOLD:
+                cross = cross_n if k > 0 else 0
+            ff.stdin.write(out_frame.tobytes())
+            i += 1
+            continue
         if size:
             shown += 1
             k = max(3, int(size * args.feather) | 1)
@@ -447,6 +632,16 @@ def main() -> int:
             sc = float(mpp[j]) / OUT_MPP
             M = np.array([[sc, 0, OUT_W / 2 - sc * cx[j]], [0, sc, OUT_H / 2 - sc * cy[j]]], dtype=np.float64)
         held = cv2.warpAffine(comp, M, (OUT_W, OUT_H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+        if size:
+            if cross > 0 and good is not None:
+                a = cross / (cross_n + 1.0)   # share of the held picture, falling to 0
+                held = cv2.addWeighted(good, a, held, 1.0 - a, 0)
+                cross -= 1
+            else:
+                good = held
+            gap = 0
+        if dk < 1.0:
+            held = (held.astype(np.float32) * dk).astype(np.uint8)
         ff.stdin.write(held.tobytes())
         i += 1
     cap.release()
@@ -459,10 +654,19 @@ def main() -> int:
     info = {
         "what": "His hands cut out on black, held still and centred, for the learner's table view. Pixels only: no hand coordinates in the video or in this file.",
         "width": OUT_W, "height": OUT_H, "fps": fps, "frames": i, "frames_with_hands": shown,
+        "frames_held": held_frames,
+        "tools": bool(args.tools),
+        "tools_note": ("In steps 4 and 5 the switch block and the screwdriver were traced by hand every 0.5 s and move "
+                       "with his hands in between, so only his hands and what he holds show, nothing around them.") if args.tools else "",
+        "dip": args.dip,
+        "dip_note": "A short fade to black and back in hides a jump in the source video." if args.dip else "",
+        "frames_held_note": "Frames where the hand tracker lost his hands. They show the last good picture, held and then faded, never an empty frame.",
+        "work_steps": sorted(work_ids),
+        "work_steps_note": "In these steps the cut out keeps the area around his hands too, so the part and the tool stay in the picture.",
         "m_per_px": OUT_MPP,
         "m_per_px_note": ("Fixed output scale: 1 mm per pixel. Each frame was scaled from the stereo palm width so his hands keep their real size."
                           if scale_source == "stereo" else
-                          "About 1 mm per pixel: each frame is scaled so his palm is a typical 9.5 cm, so his hands keep one size. Not measured."
+                          f"About {OUT_MPP * 1000:g} mm per pixel: each frame is scaled so his palm is a typical 9.5 cm, so his hands keep one size. Not measured."
                           if scale_source == "palm" else
                           "Fixed output scale: 1 mm per pixel, but this clip has no usable stereo 3D, so the size assumes an 8 cm palm. Not measured."),
         "scale_source": scale_source,

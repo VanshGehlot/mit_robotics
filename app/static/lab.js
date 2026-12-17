@@ -1060,7 +1060,12 @@
       $("locked").classList.toggle("said-no", saidNo);
       $("lock-title").textContent = saidNo ? s.reason : "Robot data is locked";
       $("lock-reason").textContent = saidNo ? "Robots get nothing from his recording. The lesson for people is not affected." : (s.reason || "");
-      $("lock-sub").innerHTML = saidNo ? "Press <kbd>C</kbd> when he changes his mind." : "It opens only after a person has passed the lesson and the worker has agreed.";
+      // How far the learner is, so a locked lab says what is still missing.
+      const doneSteps = ((s.state && s.state.ticks) || []).length;
+      const allSteps = s.steps_total || 0;
+      $("lock-sub").innerHTML = saidNo ? "Press <kbd>C</kbd> when he changes his mind."
+        : "It opens only after a person has passed the lesson and the worker has agreed."
+          + (allSteps ? `<span class="lock-progress">${doneSteps} of ${allSteps} steps passed by a learner</span>` : "");
       // In Simulated mode no answer is confirmed: only "Simulated on stage".
       const realYes = !s.simulated && s.labels_consent && s.labels_consent.confirmed && s.labels_consent.robot;
       $("lock-sim").hidden = !(saidNo && (s.simulated || realYes));

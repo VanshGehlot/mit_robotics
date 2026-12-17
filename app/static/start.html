@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MueKru: start here</title>
+<link rel="stylesheet" href="/static/fonts.css">
+<link rel="stylesheet" href="/static/start.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/static/start.html"><span class="brand-en">MueKru</span><span class="brand-th" lang="th">มือครู</span></a>
+  <span class="mode" id="mode">Connecting to the app</span>
+  <a class="top-link" href="/">Open the app</a>
+  <div class="hosts" title="Built at the AI and Robotics Hackathon 2026, hosted by Bangkok Bank and the MIT Media Lab">
+    <span class="hosts-k">Hosted by</span>
+    <img class="host-bbl" src="/static/brand/bangkok-bank.png" alt="Bangkok Bank">
+    <i class="host-sep" aria-hidden="true"></i>
+    <img class="host-ml" src="/static/brand/mit-media-lab.svg" alt="MIT Media Lab">
+  </div>
+</header>
+
+<main id="home">
+  <section class="hero">
+    <div class="hero-copy">
+      <p class="kicker">MueKru <span lang="th">มือครู</span>, the teacher's hands</p>
+      <h1>One recording. <span>Two students.</span></h1>
+      <p class="lede">A skilled worker's video teaches a person first, in their own language. A robot may learn from it only after a person has passed, and only if he says yes.</p>
+      <div class="cta">
+        <button class="btn primary big" id="go-tour" type="button">Take the 2 minute tour <span class="arr" aria-hidden="true">&rarr;</span></button>
+        <a class="btn big" href="/">Open the app</a>
+      </div>
+      <ul class="trust">
+        <li>Runs on this laptop, no internet needed</li>
+        <li>A person approves each step</li>
+        <li>Every learner result is shown</li>
+      </ul>
+    </div>
+    <figure class="hero-media">
+      <div class="media-box">
+        <video id="hero-video" muted playsinline loop preload="metadata"></video>
+        <div class="hero-off" id="hero-off" hidden>His video is not shown here.</div>
+        <span class="media-tag">His hands, his camera. A real work session.</span>
+      </div>
+      <figcaption class="students">
+        <div class="stu" id="h-person"><span class="stu-k">Student 1: a person</span><b id="h-person-v">Connecting</b><span class="stu-n" id="h-person-n"></span></div>
+        <div class="stu robot" id="h-robot"><span class="stu-k">Student 2: a robot</span><b id="h-robot-v">Connecting</b><span class="stu-n" id="h-robot-n"></span></div>
+      </figcaption>
+    </figure>
+  </section>
+
+  <section class="paths">
+    <h2>Jump to your part</h2>
+    <div class="path-grid">
+      <a class="path" href="/onboard">
+        <span class="path-k">I recorded a skill</span>
+        <b>Add a recording</b>
+        <span class="path-d">Upload his video, say yes or no to people and to robots, approve the steps.</span>
+        <span class="go">Start <span aria-hidden="true">&rarr;</span></span>
+      </a>
+      <a class="path" href="/static/testrun.html">
+        <span class="path-k">I train people</span>
+        <b>Test a learner</b>
+        <span class="path-d">Kit check, a try before, the lesson with your ticks, a try after.</span>
+        <span class="go">Start <span aria-hidden="true">&rarr;</span></span>
+      </a>
+      <a class="path" href="/static/lab.html">
+        <span class="path-k">I run a robot lab</span>
+        <b>Open the Robot lab</b>
+        <span class="path-d">His measured 3D hands next to his video, only through the gate.</span>
+        <span class="go"><span id="path-lab">Open</span> <span aria-hidden="true">&rarr;</span></span>
+      </a>
+    </div>
+  </section>
+
+  <section class="block">
+    <h2>How it works, in six parts</h2>
+    <p class="note" id="flow-note"></p>
+    <ol class="flow" id="flow"></ol>
+  </section>
+
+  <section class="gate">
+    <div>
+      <p class="kicker">The gate, in one line</p>
+      <code>robot_open = a person passed AND he said yes</code>
+      <p>The lesson screen, the Robot lab and the download all ask this one check. If he says no, the answer is no.</p>
+    </div>
+    <p class="gate-now" id="gate-now"></p>
+  </section>
+
+  <section class="block two">
+    <div>
+      <h2>Tools around the lesson</h2>
+      <ul class="tools" id="tools"></ul>
+    </div>
+    <div>
+      <h2>What is real today</h2>
+      <ul class="honest" id="honest"></ul>
+    </div>
+  </section>
+
+  <section class="ask">
+    <div>
+      <p class="kicker">Our ask</p>
+      <h2>One training partner, for two weeks.</h2>
+      <p>A pilot with 3 skills and 10 learners. These are pilot goals, not results.</p>
+    </div>
+    <button class="btn primary big" id="go-tour-2" type="button">Take the 2 minute tour <span class="arr" aria-hidden="true">&rarr;</span></button>
+  </section>
+</main>
+
+<div id="tour" hidden>
+  <aside class="panel" id="panel">
+    <div class="chapters" id="t-chapters" aria-hidden="true"></div>
+    <div class="dots" id="t-dots" aria-hidden="true"></div>
+    <p class="t-kicker" id="t-kicker"></p>
+    <h2 class="t-title" id="t-title"></h2>
+    <div class="t-body" id="t-body"></div>
+    <div class="t-look" id="t-look"></div>
+    <div class="t-try" id="t-try"></div>
+    <p class="t-msg" id="t-msg" role="status"></p>
+    <div class="t-now" id="t-now"></div>
+    <div class="t-nav">
+      <button class="btn" id="t-back" type="button">Back</button>
+      <button class="btn primary" id="t-next" type="button">Next</button>
+    </div>
+    <div class="t-foot">
+      <button class="link" id="t-exit" type="button">Leave the tour</button>
+      <span class="t-keys">Arrow keys move. Esc leaves.</span>
+    </div>
+  </aside>
+  <div class="stagebox" id="stagebox">
+    <iframe id="frame" title="The MueKru app" src="about:blank" allow="fullscreen; autoplay"></iframe>
+  </div>
+</div>
+
+<script src="/static/start.js"></script>
+</body>
+</html>

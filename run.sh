@@ -8,6 +8,10 @@
 #   ./run.sh --stage       stage lesson: the learner is tested on steps 3, 4 and 5
 #                          only, in Thai, Burmese or English. Its pass never counts
 #                          for the full lesson. Add --simulated if his answers are not in
+#   ./run.sh --coach       allow the optional live coach (needs the internet and
+#                          VOICE_API_KEY in the environment). Never for the learner tests
+#   ./run.sh --tap         allow the optional teacher's tap (camera check of the part, wristband).
+#                          Needs an AI model key in the environment for the check. Off by default
 #   ./run.sh --no-open     start without opening the browser
 #   ./run.sh --kiosk       stage mode: full screen Chrome window, voice plays
 #                          without a click, no translate pop up, screen stays awake
@@ -25,10 +29,12 @@ for arg in "$@"; do
     --rehearsal) SERVER_ARGS="$SERVER_ARGS --rehearsal" ;;
     --simulated) SERVER_ARGS="$SERVER_ARGS --simulated" ;;
     --stage) SERVER_ARGS="$SERVER_ARGS --stage" ;;
+    --coach) SERVER_ARGS="$SERVER_ARGS --coach" ;;
+    --tap) SERVER_ARGS="$SERVER_ARGS --tap" ;;
     --stage=*) SERVER_ARGS="$SERVER_ARGS $arg" ;;
     --no-open) OPEN=0 ;;
     --kiosk) KIOSK=1 ;;
-    *) echo "Unknown option: $arg (use --rehearsal, --simulated, --stage, --no-open or --kiosk)"; exit 2 ;;
+    *) echo "Unknown option: $arg (use --rehearsal, --simulated, --stage, --coach, --tap, --no-open or --kiosk)"; exit 2 ;;
   esac
 done
 

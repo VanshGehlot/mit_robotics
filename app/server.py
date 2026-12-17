@@ -58,6 +58,8 @@ STATIC_DIR = (ROOT / "app" / "static").resolve()
 if str(ROOT / "app") not in sys.path:
     sys.path.insert(0, str(ROOT / "app"))
 import recordings  # noqa: E402  (upload, onboarding and switching recordings)
+import tap  # noqa: E402  (optional teacher's tap: camera check of the part; off unless --tap)
+import coach  # noqa: E402  (optional live coach, realtime voice; off unless --coach)
 DATA_DIR = Path(os.environ.get("MUEKRU_DATA_DIR") or ROOT / "data").resolve()
 MEDIA_DIR = Path(os.environ.get("MUEKRU_MEDIA_DIR") or ROOT / "media").resolve()
 
@@ -70,6 +72,8 @@ LEARNERS = DATA_DIR / "learners.json"
 STATE = DATA_DIR / "state.json"
 SAVED_RUN = DATA_DIR / "saved_run.json"
 LEARNER_TESTS = DATA_DIR / "learner_tests.json"  # before and after test results, no names
+PERMISSION_LOG = DATA_DIR / "permission_log.json"  # every press of a permission switch on stage, with its time
+PERMISSION_LOG_MAX = 500
 BACKUPS = DATA_DIR / "backups"
 VOICE_DIR = MEDIA_DIR / "voice"  # recorded clips: <lang>_<step id>.m4a, .mp3 or .wav
 TTS_DIR = MEDIA_DIR / "tts"      # computer voice clips, made once and kept
@@ -123,6 +127,7 @@ LOCK = threading.RLock()
 MODE = "live"  # "rehearsal" when started with --rehearsal or --simulated
 SIMULATED = False  # --simulated: rehearse as if he said yes, while his real answers are not in
 SIMULATED_OPEN = False  # --simulated-open: Simulated, and the robot side opens without a pass
+ROBOTS_ALWAYS_OPEN = False  # --robots-always-open: Simulated, the robot side is open and nothing shuts it
 STAGE_IDS: tuple = ()  # --stage: the learner is tested on these steps only (the stage lesson). Empty: every step
 STAGE_LANGS = ("th", "my", "en")  # --stage: the only lesson languages offered on stage
 MSG_SIMULATED_STAGE = "Simulated on stage."
@@ -420,6 +425,11 @@ def robot_open(state: dict, labels: dict, passes: list, saved_run):
     learner_passed = used is not None
     live_robot = (state.get("consent_live") or {}).get("robot") is True
 
+    # --robots-always-open (Simulated rehearsal only, never real mode): open from the
+    # start, and key C or the judge's No do not shut it. The download stays shut.
+    if ROBOTS_ALWAYS_OPEN and g["simulated"]:
+        return True, MSG_OPEN_SIM, used
+
     # --simulated-open (Simulated rehearsal only) opens without a pass, so the
     # team can show the robot lab at once. Plain --simulated still needs a pass. Real mode always needs a pass on the current steps.
     # Key C (live_robot) still shuts it, and the download stays shut (build_export).
@@ -474,6 +484,8 @@ def robot_no_simulated(state: dict, labels: dict) -> bool:
     no on screen is true. Before consent is confirmed it is also False.
     This only labels the screen. It never opens or closes the gate.
     """
+    if ROBOTS_ALWAYS_OPEN and SIMULATED:
+        return False
     c = gate_consent(labels)
     live_robot = (state.get("consent_live") or {}).get("robot") is True
     return (not live_robot) and c["confirmed"] and c["robot"]
@@ -781,6 +793,7 @@ def snapshot() -> dict:
         is_open, reason, used = robot_open(state, labels, passes, saved)
         _, stale = learner_pass(state, labels, passes, saved)
         lesson_is_open, lesson_reason = lesson_open(state, labels)
+        content_is_open, content_reason = content_open(state, labels, passes, saved)
         g = gate_consent(labels)
         c = consent_of(labels)
         v = lesson_version(labels)
@@ -824,6 +837,11 @@ def snapshot() -> dict:
                           if row["code"] in lesson_langs()],
             "lesson_open": lesson_is_open,
             "lesson_reason": lesson_reason,
+            "content_open": content_is_open,
+            "content_reason": content_reason,
+            "permission_log": load_permission_log()[-12:],
+            "coach": coach.safe_status(state, labels),
+            "tap": tap.safe_status(state),
             "active_recording": recordings.active_summary(),
             "clip_version": recordings.file_version(MEDIA_DIR / "clip.mp4"),
             "poster_version": recordings.file_version(MEDIA_DIR / "poster.jpg"),
@@ -947,6 +965,56 @@ def act_tick(body: dict) -> None:
         save_state(state)
 
 
+MSG_CONTENT_OFF = "He said no. His video and his steps are not shown."
+
+
+def content_open(state: dict, labels: dict, passes=None, saved_run=None):
+    """May his clip, his picture and his steps be shown at all?
+
+        content_open = lesson_open OR robot_open
+
+    With "Teach people" off nothing of his recording goes to a screen: the
+    clip, the poster, the steps and the voice are all refused. The one
+    exception is an open robot side, which he agreed to separately and which
+    needs the clip and the steps to show its episodes. Adding a recording
+    (/onboard, /api/rec) is the team's own tool and is not covered here.
+    Returns (is_open, reason)."""
+    is_lesson, reason = lesson_open(state, labels)
+    if is_lesson:
+        return True, MSG_LESSON_OPEN
+    is_robot, _, _ = robot_open(state, labels, load_passes() if passes is None else passes,
+                                load_saved_run() if saved_run is None else saved_run)
+    if is_robot:
+        return True, MSG_OPEN
+    return False, (MSG_CONTENT_OFF if reason == MSG_SAID_NO else reason)
+
+
+def require_content() -> None:
+    with LOCK:
+        labels = load_labels()
+        is_open, reason = content_open(load_state(labels), labels)
+    if not is_open:
+        raise ApiError(403, reason)
+
+
+def load_permission_log() -> list:
+    log = read_json(PERMISSION_LOG, [])
+    return log if isinstance(log, list) else []
+
+
+def log_permission(state: dict, kind: str, value: bool, refused: str = "") -> None:
+    """One line per press of a permission switch (the screen switches, key C,
+    the judge page). These are presses on stage, never his recorded answers:
+    every line is marked "stage" and kept apart from his consent log."""
+    log = load_permission_log()
+    row = {"at": now_iso(), "kind": kind, "value": value, "source": "stage",
+           "run_id": state.get("run_id"), "mode": MODE, "simulated": bool(SIMULATED)}
+    if refused:
+        row["refused"] = refused
+    log.append(row)
+    write_json(PERMISSION_LOG, log[-PERMISSION_LOG_MAX:])
+
+
 def act_consent(body: dict) -> None:
     kind = body.get("kind")
     if kind not in ("lesson", "robot"):
@@ -958,13 +1026,17 @@ def act_consent(body: dict) -> None:
         value = (not state["consent_live"][kind]) if body.get("toggle") else body.get("value")
         if not isinstance(value, bool):
             raise ApiError(400, "Send value true or false, or toggle true")
+        refused = ""
         if value and kind == "robot":
             if not c["confirmed"]:
-                raise ApiError(409, MSG_NOT_CONFIRMED)
-            if not c["robot"]:
-                raise ApiError(409, MSG_NOT_AGREED)
+                refused = MSG_NOT_CONFIRMED
+            elif not c["robot"]:
+                refused = MSG_NOT_AGREED
         if value and kind == "lesson" and c["confirmed"] and not c["lesson"]:
-            raise ApiError(409, MSG_NOT_AGREED)
+            refused = MSG_NOT_AGREED
+        log_permission(state, kind, value, refused)  # every press, also one that is refused
+        if refused:
+            raise ApiError(409, refused)
         state["consent_live"][kind] = value
         save_state(state)
 
@@ -1080,7 +1152,7 @@ def whole(v, lo: int, hi: int, what: str) -> int:
 
 def act_tests_add(body: dict) -> None:
     with LOCK:
-        total = whole(body.get("steps_total", len(step_ids(load_labels())) or 1), 1, 50, "Steps in the task")
+        total = whole(body.get("steps_total", len(lesson_ids(load_labels())) or 1), 1, 50, "Steps in the task")
         lang = body.get("language")
         if lang not in LANGS:
             raise ApiError(400, "Pick a language from the list")
@@ -1123,6 +1195,9 @@ def act_labels_put(body: dict) -> None:
     always stay exactly as they are in the file."""
     with LOCK:
         labels = load_labels()
+        is_open, reason = content_open(load_state(labels), labels)
+        if not is_open:  # the page was given no steps, so a save from it must never replace them
+            raise ApiError(403, reason)
         duration = float((labels.get("clip") or {}).get("duration_s") or 60.0)
         steps = clean_steps(body.get("steps"), labels.get("steps", []), duration)
         BACKUPS.mkdir(parents=True, exist_ok=True)
@@ -1619,7 +1694,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(snapshot())
             if path == "/api/labels":
                 with LOCK:
-                    return self.send_json(load_labels())
+                    labels = load_labels()
+                    is_open, reason = content_open(load_state(labels), labels)
+                    if not is_open:  # "Teach people" is off: his steps are not given out
+                        labels = dict(labels, steps=[], steps_blocked=reason)
+                    return self.send_json(labels)
+            if path.startswith("/api/tap/"):
+                return tap.route(self, "GET", path)
+            if path == "/api/coach/step":
+                with LOCK:
+                    labels = load_labels()
+                    return self.send_json(coach.step_info(load_state(labels), labels))
             if path == "/api/rec" or path.startswith("/api/rec/"):
                 return self.rec_route("GET")
             if path == "/favicon.ico":  # no icon; answer quietly instead of a 404
@@ -1633,7 +1718,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_file(STATIC_DIR / "lab.html")
             if path == "/api/tests":
                 with LOCK:
-                    return self.send_json({"tests": load_tests(), "steps_total": len(step_ids(load_labels()))})
+                    return self.send_json({"tests": load_tests(), "steps_total": len(lesson_ids(load_labels()))})
             if path in ("/tests", "/tests.html"):
                 return self.send_file(STATIC_DIR / "tests.html")
             if path == "/api/table/video":
@@ -1664,6 +1749,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json({"frames": []})  # no robot twin yet is not an error
                 return self.send_file(ROBOT, cache="no-store")
             if path == "/api/voice":
+                require_content()  # the voice reads his steps aloud
                 q = parse_qs(urlparse(self.path).query)
                 f, kind = voice_clip((q.get("lang") or [""])[0], (q.get("step") or [""])[0])
                 return self.send_file(f, headers={"X-Voice-Kind": kind})
@@ -1684,6 +1770,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_error_json(404, "Not found")
                 if is_hand_file(f):
                     return self.send_error_json(403, MSG_HAND_FILES)
+                if f.parent == MEDIA_DIR.resolve() and f.name in ("clip.mp4", "poster.jpg"):
+                    require_content()  # the clip and the picture in use follow "Teach people"
                 return self.send_file(f)
             if path in ("/", "/index.html"):
                 return self.send_file(STATIC_DIR / "index.html")
@@ -1709,7 +1797,26 @@ class Handler(BaseHTTPRequestHandler):
             return self.rec_route("POST")
         if urlparse(self.path).path == "/api/voice/upload":
             return self.handle_voice_upload()
+        if urlparse(self.path).path == "/api/coach/session":
+            return self.handle_coach_session()
+        if urlparse(self.path).path.startswith("/api/tap/"):
+            return tap.route(self, "POST", urlparse(self.path).path)
         self.handle_write(POST_ACTIONS)
+
+    def handle_coach_session(self):
+        """A short-lived the voice service client secret for the live coach (see app/coach.py)."""
+        try:
+            return self.send_json(coach.mint(self.read_body()))
+        except ApiError as e:
+            return self.send_error_json(e.status, e.message)
+        except (BrokenPipeError, ConnectionResetError):
+            return
+        except Exception as e:
+            print(f"POST {self.path} failed: {coach.redact(repr(e))}", file=sys.stderr, flush=True)
+            try:
+                return self.send_error_json(500, "Server error")
+            except OSError:
+                return
 
     def handle_voice_upload(self):
         try:
@@ -1784,10 +1891,12 @@ class QuietServer(ThreadingHTTPServer):
 
 
 recordings.init(sys.modules.get(__name__) or types.SimpleNamespace(**globals()))
+coach.init(sys.modules.get(__name__) or types.SimpleNamespace(**globals()))
+tap.init(sys.modules.get(__name__) or types.SimpleNamespace(**globals()))
 
 
 def main() -> int:
-    global MODE, SIMULATED, SIMULATED_OPEN, STAGE_IDS
+    global MODE, SIMULATED, SIMULATED_OPEN, ROBOTS_ALWAYS_OPEN, STAGE_IDS
     ap = argparse.ArgumentParser(description="MueKru demo server")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8790)
@@ -1801,13 +1910,27 @@ def main() -> int:
                          "with Thai, Burmese and English. It has its own steps version, so its pass "
                          "never counts for the full lesson. Consent is unchanged: add --simulated if "
                          "his real answers are not in")
+    ap.add_argument("--coach", action="store_true",
+                    help="allow the optional live coach (realtime voice): needs VOICE_API_KEY and the "
+                         "internet. It never ticks, passes or opens anything. Also MUEKRU_COACH=1")
+    ap.add_argument("--tap", action="store_true",
+                    help="allow the optional teacher's tap: a camera checks the learner's part and a wristband "
+                         "taps. Needs an AI model key and the internet for the check. It never ticks, passes or "
+                         "opens anything. Also MUEKRU_TAP=1")
+    ap.add_argument("--robots-always-open", action="store_true",
+                    help="like --simulated-open, and nothing shuts the robot side (key C and the judge's No "
+                         "are ignored). Simulated rehearsal only; the download stays shut. Also MUEKRU_ROBOTS_ALWAYS_OPEN=1")
     ap.add_argument("--simulated-open", action="store_true",
                     help="like --simulated, and the robot side opens without a learner pass "
                          "(show the robot lab at once; the download stays shut). Also MUEKRU_SIMULATED_OPEN=1")
     args = ap.parse_args()
-    SIMULATED_OPEN = bool(args.simulated_open) or os.environ.get("MUEKRU_SIMULATED_OPEN") == "1"
+    ROBOTS_ALWAYS_OPEN = bool(args.robots_always_open) or os.environ.get("MUEKRU_ROBOTS_ALWAYS_OPEN") == "1"
+    SIMULATED_OPEN = ROBOTS_ALWAYS_OPEN or bool(args.simulated_open) or os.environ.get("MUEKRU_SIMULATED_OPEN") == "1"
     SIMULATED = SIMULATED_OPEN or bool(args.simulated) or os.environ.get("MUEKRU_SIMULATED") == "1"
     MODE = "rehearsal" if (args.rehearsal or SIMULATED) else "live"
+    coach.ENABLED = bool(args.coach) or os.environ.get("MUEKRU_COACH") == "1"
+    tap.ENABLED = bool(args.tap) or os.environ.get("MUEKRU_TAP") == "1"
+    tap.start()
     if args.stage is not None:
         try:
             ids = tuple(int(x) for x in str(args.stage).replace(" ", "").split(",") if x)
@@ -1839,9 +1962,15 @@ def main() -> int:
     httpd.daemon_threads = True
     print(f"MueKru running at http://{args.host}:{args.port} ({MODE} mode"
           + (", SIMULATED consent" if SIMULATED else "")
-          + (", robot side open without a pass" if SIMULATED_OPEN else "")
+          + (", robot side always open (nothing shuts it)" if ROBOTS_ALWAYS_OPEN
+             else ", robot side open without a pass" if SIMULATED_OPEN else "")
           + (f", stage lesson: steps {', '.join(map(str, lesson_ids(labels)))} in Thai, Burmese, English"
-             if STAGE_IDS else "") + ")", flush=True)
+             if STAGE_IDS else "")
+          + (", live coach allowed (needs the internet)" if coach.ENABLED and coach.api_key() else "")
+          + ")", flush=True)
+    if coach.ENABLED and not coach.api_key():
+        print("Warning: --coach is on but VOICE_API_KEY is not set, so the live coach stays off.",
+              file=sys.stderr, flush=True)
     print("Voices: " + ", ".join(f"{LANG_NAMES[k]} {found.get(k) or 'none'}" for k in LANGS),
           flush=True)
     start_voice_warm()
@@ -1851,6 +1980,7 @@ def main() -> int:
         pass
     finally:
         httpd.server_close()
+        tap.shutdown()
     return 0
 
 

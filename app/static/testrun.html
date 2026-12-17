@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MueKru: test a learner</title>
+<link rel="stylesheet" href="/static/fonts.css">
+<link rel="stylesheet" href="/static/testrun.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="brand">MueKru <span lang="th">มือครู</span> <em>Test a learner</em></div>
+    <div class="bar-right">
+      <span class="mode" id="mode"></span>
+      <a class="pill ghost" href="/tests">All results</a>
+      <a class="pill ghost" href="/">Back to the demo</a>
+    </div>
+  </header>
+
+  <main class="flow">
+    <p class="lead">One learner at a time. Work down the page: check the kit, score a try before the lesson,
+      teach on screen 3, score the try after, save. The trainer decides every step. The camera and the
+      wristband only help.</p>
+
+    <!-- 1. kit -->
+    <section class="card" id="c-kit">
+      <div class="num">1</div>
+      <div class="body">
+        <h2>Check the kit</h2>
+        <div class="kit" id="kit"></div>
+        <div class="row">
+          <button class="pill ghost" id="btn-band-test">Test tap on the wristband</button>
+          <a class="pill ghost" href="/static/tapsetup.html" id="lnk-tapsetup">Camera and wristband setup</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. before -->
+    <section class="card" id="c-before">
+      <div class="num">2</div>
+      <div class="body">
+        <h2>Before the lesson</h2>
+        <p class="hint">Hand the learner the parts. No help, no video. Count the steps they get right on their own.</p>
+        <div class="field">
+          <span class="lbl">Their language</span>
+          <div class="seg" id="lang"></div>
+        </div>
+        <div class="field">
+          <span class="lbl">Steps right before the lesson</span>
+          <div class="count" id="before-box">
+            <button data-d="-1" aria-label="One less">-</button><b id="before">0</b><button data-d="1" aria-label="One more">+</button>
+            <span class="of" id="before-of"></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. lesson -->
+    <section class="card" id="c-lesson">
+      <div class="num">3</div>
+      <div class="body">
+        <h2>The lesson and the try after</h2>
+        <p class="hint">Start the lesson: the big screen goes to screen 3 in their language and the clock starts.
+          They watch his hands, then do the task. Tick each step they do right (T on screen 3).
+          If the camera is set up, press Space there to check the part: the wristband taps "not yet".</p>
+        <div class="row">
+          <button class="pill big" id="btn-start">Start the lesson</button>
+          <span class="clock" id="clock"></span>
+        </div>
+        <div class="steps" id="steps"></div>
+      </div>
+    </section>
+
+    <!-- 4. save -->
+    <section class="card" id="c-save">
+      <div class="num">4</div>
+      <div class="body">
+        <h2>Save the result</h2>
+        <div class="field two">
+          <div>
+            <span class="lbl">Steps right after the lesson</span>
+            <div class="count" id="after-box">
+              <button data-d="-1" aria-label="One less">-</button><b id="after">0</b><button data-d="1" aria-label="One more">+</button>
+              <span class="of" id="after-of"></span>
+            </div>
+            <small class="auto" id="after-auto"></small>
+          </div>
+          <div>
+            <span class="lbl">Minutes</span>
+            <input id="minutes" type="number" min="0" max="180" step="0.5" inputmode="decimal">
+            <small class="auto">From the clock. Change it if needed.</small>
+          </div>
+        </div>
+        <div class="field">
+          <span class="lbl">Note (optional, no names)</span>
+          <input id="note" type="text" maxlength="200">
+        </div>
+        <div class="result" id="result"></div>
+        <div class="row">
+          <button class="pill big" id="btn-save">Save result</button>
+          <button class="pill ghost" id="btn-next" disabled>Next learner</button>
+        </div>
+        <p class="msg" id="msg" role="status"></p>
+      </div>
+    </section>
+  </main>
+<script src="/static/testrun.js"></script>
+</body>
+</html>

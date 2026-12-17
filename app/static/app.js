@@ -210,6 +210,7 @@
     if (recorder && s.state.screen !== 2) stopRecording(true);
     refreshVoiceControls();
     syncMediaVersions(s);
+    syncContent(s);
     syncFullCaption();
     if (s.labels_mtime !== labelsMtime) loadLabels(s.labels_mtime);
     if (s.hands_mtime !== handsMtime) loadHands(s.hands_mtime);
@@ -1029,9 +1030,9 @@
     $("lesson-off").hidden = lessonOpen;
     if (!lessonOpen) {
       const off = $("lesson-off");
-      const why = snap.lesson_reason && snap.lesson_reason !== "The worker said no." ? snap.lesson_reason : "Teach people is off.";
+      const why = snap.lesson_reason && snap.lesson_reason !== "The worker said no." ? snap.lesson_reason : "He said no.";
       if (off.firstElementChild.textContent !== why) off.firstElementChild.textContent = why;
-      off.querySelector("small").textContent = why === "Teach people is off." ? "Turn it on in screen 1." : "His recorded answer is no. The lesson stays shut.";
+      off.querySelector("small").textContent = why === "He said no." ? "Teach people is off. Turn it on in screen 1." : "His recorded answer is no. The lesson stays shut.";
     }
 
     // checklist
@@ -1792,7 +1793,9 @@
     const c = (rec && rec.consent) || {};
     const w = (rec && rec.worker) || {};
     const log = (rec && rec.consent_log) || [];
-    const key = JSON.stringify([c, w.collected_by, w.collected_on, w.signed, log.length]);
+    const presses = (snap && snap.permission_log) || [];
+    const lastPress = presses.length ? presses[presses.length - 1].at : "";
+    const key = JSON.stringify([c, w.collected_by, w.collected_on, w.signed, log.length, presses.length, lastPress]);
     if (key === answersKey) return;
     answersKey = key;
     const box = $("w-answers");
@@ -1819,6 +1822,18 @@
       for (const x of recent) {
         const row = el("div", "lg");
         row.append(el("time", "", String(x.at || "").slice(0, 16).replace("T", " ")), el("span", "", x.change || ""));
+        box2.append(row);
+      }
+    }
+    // Presses of the permission switches on stage. Not his answers: each line says "stage".
+    if (presses.length) {
+      box2.append(el("div", "lg-k lg-stage-k", "Pressed on stage. These are not his signed answers:"));
+      for (const x of presses.slice(-6).reverse()) {
+        const row = el("div", "lg lg-stage");
+        const what = `${x.kind === "robot" ? "Teach robots" : "Teach people"}: ${x.value ? "Yes" : "No"}${x.refused ? " (refused: " + x.refused + ")" : ""}`;
+        const txt = el("span", "", what);
+        txt.append(el("em", "lg-tag", "stage"));
+        row.append(el("time", "", String(x.at || "").slice(11, 19)), txt);
         box2.append(row);
       }
     }
@@ -1981,6 +1996,36 @@
   }
   $("btn-full").addEventListener("click", toggleFull);
 
+  // "Teach people" off: the server refuses his clip, his picture and his steps
+  // (content_open). Take them off the page at once, and bring them back when it opens.
+  let contentOpen = null;
+  function syncContent(s) {
+    const open = s.content_open !== false;
+    if (open === contentOpen) return;
+    const first = contentOpen === null;
+    contentOpen = open;
+    if (first) {
+      for (const sel of [".s1-media", ".s2-video"]) {
+        const box = document.querySelector(sel);
+        if (box) box.append(el("div", "content-off-note", ""));
+      }
+    }
+    document.body.classList.toggle("content-off", !open);
+    document.querySelectorAll(".content-off-note").forEach((n) => { n.textContent = s.content_reason || "He said no. His video and his steps are not shown."; });
+    const stamp = `v=${encodeURIComponent(s.clip_version || "")}&o=${Date.now()}`;
+    if (!open) {
+      for (const v of [v1, v2, v3]) { v.pause(); v.removeAttribute("src"); v.removeAttribute("poster"); v.load(); }
+      document.querySelectorAll('img[src^="/media/poster.jpg"]').forEach((img) => { img.dataset.off = "1"; img.removeAttribute("src"); });
+    } else if (!first) {
+      for (const v of [v1, v2, v3]) { v.src = `/media/clip.mp4?${stamp}`; v.load(); }
+      v1.poster = `/media/poster.jpg?${stamp}`;
+      document.querySelectorAll('img[data-off]').forEach((img) => { delete img.dataset.off; img.src = `/media/poster.jpg?${stamp}`; });
+      v3.addEventListener("loadedmetadata", () => { applySpeed(); syncLessonVideo(true); }, { once: true });
+      if (shownScreen === 1) playSafe(v1);
+    }
+    if (!first || !open) loadLabels(labelsMtime);  // his steps come and go with it
+  }
+
   let clipVersion = null, posterVersion = null, reactionVersion;
   function syncMediaVersions(s) {
     if (s.clip_version && s.clip_version !== clipVersion) {
@@ -2044,6 +2089,7 @@
       case "v": NAV.go(4); break;
       case "d": location.href = "/static/table.html"; break;
       case "j": location.href = "/static/judge.html"; break;
+      case "k": if (window.MueKruCoachUI) window.MueKruCoachUI.open(); break;
       case "z": toggleFull(); break;
       case ",": stepSpeed(1); break;
       case ".": stepSpeed(-1); break;

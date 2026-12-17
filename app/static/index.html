@@ -20,6 +20,8 @@
       <a class="rail-link" href="/static/lab.html"><b>4</b>Robot lab</a>
       <button data-screen="4"><b>5</b>Worker</button>
       <button data-screen="5"><b>6</b>Thanks</button>
+      <a class="rail-link rail-start" href="/static/start.html" title="A guided tour of the whole system">Start here</a>
+      <a class="rail-link rail-test" href="/static/testrun.html" title="Test one learner, step by step">Test a learner</a>
     </nav>
     <div class="tags">
       <span class="tag warn" id="tag-offline" hidden>Server not answering</span>
@@ -158,8 +160,8 @@
             </div>
             <div class="full-caption" id="full-caption"></div>
             <div class="off-cover" id="lesson-off" hidden>
-              <div>Teach people is off.</div>
-              <small>Turn it on in screen 1.</small>
+              <div>He said no.</div>
+              <small>Teach people is off. Turn it on in screen 1.</small>
             </div>
           </div>
           <div class="lesson">
@@ -373,6 +375,9 @@
       <dt>E</dt><dd>Show every learner test result. Esc comes back</dd>
       <dt>V</dt><dd>Robot lab (same as 4). Esc comes back</dd>
       <dt>J</dt><dd>Judge page: full screen Yes or No for robots. Esc comes back</dd>
+      <dt>Test</dt><dd>"Test a learner" in the top bar: kit check, try before, lesson, try after, save. Uses the same ticks, camera and wristband</dd>
+      <dt>Tour</dt><dd>"Start here" in the top bar: a guided tour of the whole system, screen by screen</dd>
+      <dt>K</dt><dd>Live coach on screen 3, only when the server runs with --coach. The learner agrees first. Esc stops it. M turns its mic on or off (off on stage)</dd>
       <dt>D</dt><dd>Table view: his hands only, life size, on black, for a projector over the learner's table</dd>
       <dt>Z</dt><dd>Lesson video full size, or back</dd>
       <dt>Comma, period</dt><dd>Lesson video slower or faster</dd>
@@ -385,5 +390,7 @@
 <script src="/static/nav.js"></script>
 <script src="/static/episodes.js"></script>
 <script src="/static/app.js"></script>
+<script src="/static/coachui.js"></script>
+<script src="/static/tap.js"></script>
 </body>
 </html>

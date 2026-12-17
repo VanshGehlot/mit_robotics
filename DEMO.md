@@ -81,6 +81,23 @@ Press C again to bring it back.
 
 His reaction video, then the count. "One recording. Two students. And the worker stays in charge."
 
+## Optional: the live coach (only if Vansh decides to show it)
+
+Start with `--coach` and the organisers' relay key, typed by Vansh in his own terminal (see "On stage" in
+`the coach notes`). It needs the internet and goes through the organisers' relay, not encrypted, so it
+is never the only way the moment works. On screen 3 press K. A Thai teammate reads the
+sheet aloud; the learner says yes; "I agree, start". Keep the mic off on stage (it starts off under
+`--stage`). The coach speaks on each step change and trainer tick. Say: "The coach is an realtime voice
+model, through the organisers' relay. It needs the internet, and it never decides a pass. The trainer does." If it lags: Esc, "We'll
+carry on without it."
+
+## For judges and visitors: Start here and the guided tour
+
+- `/static/start.html` ("Start here" in the top bar) shows the whole system on one page: who uses it, the six parts in order with live numbers, the tools around the lesson, and what is real today.
+- "Take the guided tour" walks through the real app in 12 short parts, with the app in a frame next to plain notes. Arrow keys move, Esc leaves. `#tour-6` opens part 6.
+- On the live app (8790) the tour never moves the shared screen unless you tick its box, and its Try it buttons are off, so it can never add a learner.
+- For visitors (Q&A table, alumni dinner): `scripts/tour_copy.sh` starts a private rehearsal copy on 8817 and opens the page there. Everything works there, including Tick every step and Robots off. Ctrl C deletes the copy.
+
 ## Hard questions, short answers
 
 - **Why would a worker record?** He earns a share each time his recording teaches (on screen as a
@@ -98,6 +115,8 @@ His reaction video, then the count. "One recording. Two students. And the worker
   https://www.ilo.org/publications/review-effectiveness-mous-managing-labour-migration-between-thailand-and).
   Vietnamese and Chinese show the lesson takes any language: each one is an AI draft that a native
   speaker checks. Do not claim Vietnam has an MOU or is a big migrant group; we have no source for that.
+- **Is the AI coach judging the learner?** No. It only talks. The trainer ticks every step, and a pass
+  is the trainer's ticks. The coach sees single still pictures of the hands, never his video.
 - **Privacy?** The video stays on this laptop. Frames go to the AI model only after he agrees, and the
   app refuses to send without that answer recorded. Say "in writing" only once the signed form
   exists. Say "no faces, screens or documents" only once someone has watched the whole clip and

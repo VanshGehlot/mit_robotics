@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MueKru: set up the teacher's tap</title>
+<link rel="stylesheet" href="/static/fonts.css">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Bai Jamjuree", "Noto Sans Myanmar", system-ui, sans-serif; background: #f5f4ef; color: #15211d; padding: 28px 36px 60px; line-height: 1.5; }
+  h1 { font-size: 30px; font-weight: 600; }
+  h2 { font-size: 20px; font-weight: 600; margin-bottom: 10px; }
+  p.lead { color: #3c4945; max-width: 900px; margin: 6px 0 22px; }
+  section { background: #fff; border: 1px solid rgba(21,33,29,.14); border-radius: 10px; padding: 18px 22px; margin-bottom: 18px; max-width: 1180px; }
+  button, select, input[type=range] { font: inherit; }
+  button { padding: 8px 16px; border-radius: 8px; border: 1px solid rgba(21,33,29,.3); background: #fff; color: #15211d; cursor: pointer; }
+  button.main { background: #0f4a3a; border-color: #0f4a3a; color: #fff; }
+  button:disabled { opacity: .45; cursor: default; }
+  select { padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(21,33,29,.3); background: #fff; min-width: 320px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+  .muted { color: #66736e; font-size: 15px; }
+  .warn { color: #b32a44; }
+  .good { color: #0f4a3a; font-weight: 600; }
+  #still-wrap { position: relative; display: inline-block; margin-top: 10px; max-width: 100%; user-select: none; }
+  #still { display: block; max-width: 100%; max-height: 520px; border-radius: 8px; background: #15211d; }
+  #box { position: absolute; border: 3px solid #f5a81c; pointer-events: none; display: none; }
+  table { border-collapse: collapse; width: 100%; }
+  td, th { text-align: left; padding: 10px 8px; border-top: 1px solid rgba(21,33,29,.1); vertical-align: top; font-size: 15px; }
+  th { font-weight: 600; color: #3c4945; border-top: 0; }
+  td .n { font-family: ui-monospace, Menlo, monospace; }
+  #last { height: 150px; border-radius: 8px; display: none; margin-top: 10px; }
+  #off { font-size: 20px; }
+</style>
+</head>
+<body>
+<h1>Set up the teacher's tap</h1>
+<p class="lead">Do this once, on the laptop and port you will present from. The camera looks only at the square on the table. Every photo taken here is your own photo of a part, kept in the data folder on this laptop. Photos with a hand or a face in them are thrown away.</p>
+<p id="off" class="warn" hidden>The teacher's tap is off. Start MueKru with --tap to use this page.</p>
+
+<div id="page" hidden>
+<section>
+  <h2>1. Camera</h2>
+  <div class="row"><select id="cams"></select><button class="main" id="use">Use this camera</button><span id="cam-msg" class="muted"></span></div>
+  <p class="muted">The first time, the browser asks to allow the camera. Nothing is shown live: this page takes stills.</p>
+</section>
+
+<section>
+  <h2>2. The lit square on the table</h2>
+  <p class="muted">Open the table view (key D in the app) on the projector, in a second window. Then move the white square to where the learner will put the part.</p>
+  <div class="row">
+    <button id="show">Show the square</button>
+    <button data-mv="-1,0">Left</button><button data-mv="1,0">Right</button><button data-mv="0,-1">Up</button><button data-mv="0,1">Down</button>
+    <button data-size="-1">Smaller</button><button data-size="1">Bigger</button>
+    <span id="table-msg" class="muted"></span>
+  </div>
+</section>
+
+<section>
+  <h2>3. Mark the square in the camera's picture</h2>
+  <div class="row"><button class="main" id="snap" disabled>Take a still</button><span class="muted">Then drag a box around the lit square. Only what is inside the box is ever photographed.</span></div>
+  <div id="still-wrap"><canvas id="still" width="16" height="9"></canvas><div id="box"></div></div>
+  <div class="row"><button class="main" id="save-crop" disabled>Save this box</button><span id="crop-msg" class="muted"></span></div>
+</section>
+
+<section>
+  <h2>4. Your photos of right and wrong parts</h2>
+  <p class="muted">For each step: put a finished part in the square, hands away, and take 10 photos of parts that are right and 10 that are wrong (move and turn the part a little each time, and make different mistakes). The first 2 of each become the references the checker sees. The rest are used to test it.</p>
+  <table id="steps"><thead><tr><th>Step</th><th>Done right when</th><th>Right</th><th>Wrong</th><th></th></tr></thead><tbody></tbody></table>
+  <img id="last" alt="">
+  <div id="photo-msg" class="muted"></div>
+</section>
+
+<section>
+  <h2>5. Wristband</h2>
+  <div class="row"><span id="band-state"></span><button id="band-test">Test tap</button><button id="band-stop">Stop</button>
+    <label class="muted">Strength <input type="range" id="strength" min="60" max="255" step="5"></label><span id="strength-v" class="n muted"></span></div>
+  <p class="muted">Plug the band in with the USB cable. It shows up here in a few seconds. With no band the check still runs and the screen says "Band off".</p>
+</section>
+
+<section>
+  <h2>6. Check</h2>
+  <div id="summary" class="muted"></div>
+  <p class="muted" style="margin-top:8px">Model for the check: <span id="model" class="n"></span>. To time the three models on your photos, run <span class="n">scripts/tap_try.sh prove</span> in your own terminal.</p>
+</section>
+</div>
+
+<script src="/static/tapcam.js"></script>
+<script>
+"use strict";
+(async () => {
+  const $ = (id) => document.getElementById(id);
+  const cam = window.MueKruTapCam;
+  let st = null, crop = null, showing = false;
+
+  async function api(path, body) {
+    try {
+      const r = await fetch(path, body === undefined ? { cache: "no-store" }
+        : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      return { ok: r.ok, status: r.status, body: await r.json().catch(() => null) };
+    } catch (e) { return { ok: false, status: 0, body: null }; }
+  }
+
+  const first = await api("/api/tap/status");
+  if (!first.ok || !first.body || !first.body.enabled) { $("off").hidden = false; return; }
+  st = first.body;
+  $("page").hidden = false;
+  crop = st.config.crop;
+
+  // ---- 1. camera ----
+  async function listCams() {
+    const list = await cam.devices();
+    $("cams").textContent = "";
+    for (const d of list) {
+      const o = document.createElement("option");
+      o.value = d.label; o.textContent = d.label || "Camera (allow the camera to see its name)";
+      if (d.label && d.label === (cam.label() || st.config.camera_label)) o.selected = true;
+      $("cams").appendChild(o);
+    }
+  }
+  async function useCam() {
+    $("cam-msg").textContent = "Opening";
+    try {
+      const label = await cam.open($("cams").value || st.config.camera_label || "");
+      await listCams();
+      await api("/api/tap/config", { camera_label: label });
+      $("cam-msg").textContent = `Using: ${label}`;
+      $("snap").disabled = false;
+      for (const b of document.querySelectorAll("button[data-take]")) b.disabled = !crop;
+    } catch (e) { $("cam-msg").textContent = "The camera did not open. Allow it in the browser and check the cable."; }
+  }
+  $("use").addEventListener("click", useCam);
+  await listCams();
+  if (st.config.camera_label) $("cam-msg").textContent = `Saved: ${st.config.camera_label}. Press "Use this camera".`;
+
+  // ---- 2. the lit square ----
+  let square = Object.assign({}, st.config.square);
+  let tableSeen = false;
+  if ("BroadcastChannel" in window) {
+    const ch = new BroadcastChannel("muekru.tap");
+    ch.addEventListener("message", (e) => { if (e.data && e.data.type === "table-here") { tableSeen = true; $("table-msg").textContent = "Table view found."; } });
+    ch.postMessage({ type: "hello" });
+    setTimeout(() => { if (!tableSeen) $("table-msg").textContent = "No table view open in this browser yet."; }, 800);
+  }
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  async function moveSquare() {
+    square = { x: clamp(square.x, 0.05, 0.95), y: clamp(square.y, 0.05, 0.95), size: clamp(square.size, 0.08, 0.9) };
+    cam.say({ type: "square", square });
+    await api("/api/tap/config", { square });
+  }
+  for (const b of document.querySelectorAll("button[data-mv]")) b.addEventListener("click", () => {
+    const [dx, dy] = b.dataset.mv.split(",").map(Number);
+    square.x += dx * 0.01; square.y += dy * 0.01; moveSquare();
+  });
+  for (const b of document.querySelectorAll("button[data-size]")) b.addEventListener("click", () => { square.size += Number(b.dataset.size) * 0.02; moveSquare(); });
+  $("show").addEventListener("click", () => {
+    showing = !showing;
+    cam.say({ type: "show", on: showing });
+    $("show").textContent = showing ? "Hide the square" : "Show the square";
+  });
+  addEventListener("pagehide", () => { cam.say({ type: "show", on: false }); cam.close(); });
+
+  // ---- 3. mark the square in the picture ----
+  const still = $("still"), box = $("box");
+  function drawBox() {
+    if (!crop) { box.style.display = "none"; return; }
+    const r = still.getBoundingClientRect();
+    box.style.display = "block";
+    box.style.left = `${crop.x * r.width}px`; box.style.top = `${crop.y * r.height}px`;
+    box.style.width = `${crop.w * r.width}px`; box.style.height = `${crop.h * r.height}px`;
+  }
+  $("snap").addEventListener("click", () => {
+    const cv = cam.grab(null);
+    still.width = cv.width; still.height = cv.height;
+    still.getContext("2d").drawImage(cv, 0, 0);
+    drawBox();
+  });
+  let drag = null;
+  still.addEventListener("pointerdown", (e) => {
+    const r = still.getBoundingClientRect();
+    drag = { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
+    still.setPointerCapture(e.pointerId);
+  });
+  still.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const r = still.getBoundingClientRect();
+    const x = clamp((e.clientX - r.left) / r.width, 0, 1), y = clamp((e.clientY - r.top) / r.height, 0, 1);
+    crop = { x: Math.min(drag.x, x), y: Math.min(drag.y, y), w: Math.abs(x - drag.x), h: Math.abs(y - drag.y) };
+    drawBox();
+    $("save-crop").disabled = crop.w < 0.03 || crop.h < 0.03;
+  });
+  still.addEventListener("pointerup", () => { drag = null; });
+  addEventListener("resize", drawBox);
+  $("save-crop").addEventListener("click", async () => {
+    const r = await api("/api/tap/config", { crop });
+    $("crop-msg").textContent = r.ok ? "Saved." : ((r.body && r.body.error) || "Not saved.");
+    if (r.ok) { st = r.body; render(); }
+  });
+
+  // ---- 4. photos ----
+  function render() {
+    const body = $("steps").querySelector("tbody");
+    body.textContent = "";
+    let ready = true;
+    for (const s of st.steps) {
+      const tr = document.createElement("tr");
+      const cell = (text, cls) => { const td = document.createElement("td"); if (cls) td.className = cls; td.textContent = text; tr.appendChild(td); return td; };
+      cell(`${s.id}. ${s.en}`);
+      cell(s.check || "No check text for this step.", s.check ? "" : "warn");
+      for (const kind of ["right", "wrong"]) {
+        const td = cell("");
+        const n = document.createElement("div"); n.className = "n"; n.textContent = `${s[kind]} of 10`;
+        const take = document.createElement("button"); take.textContent = kind === "right" ? "Take RIGHT" : "Take WRONG";
+        take.dataset.take = "1"; take.disabled = !cam.isOpen() || !crop;
+        take.addEventListener("click", () => takeSample(s.id, kind, take));
+        const undo = document.createElement("button"); undo.textContent = "Undo"; undo.disabled = !s[kind];
+        undo.addEventListener("click", async () => { const r = await api("/api/tap/sample/undo", { step: s.id, kind }); if (r.ok) { st = r.body; render(); } });
+        const row = document.createElement("div"); row.className = "row"; row.append(take, undo);
+        td.append(n, row);
+      }
+      const td = cell(s.refs ? "References ready" : "No references yet", s.refs ? "good" : "muted");
+      if (s.right >= 2 && s.wrong >= 2) {
+        const b = document.createElement("button"); b.textContent = s.refs ? "Rebuild references" : "Make references";
+        b.addEventListener("click", async () => { const r = await api("/api/tap/refs", { step: s.id }); if (r.ok) { st = r.body; render(); } });
+        td.appendChild(document.createElement("br")); td.appendChild(b);
+      }
+      if (!s.refs) ready = false;
+      body.appendChild(tr);
+    }
+    $("model").textContent = st.model + (st.fake ? " (fake answers: test mode)" : "");
+    $("summary").textContent = [
+      st.config.camera_label ? `Camera: ${st.config.camera_label}.` : "No camera picked yet.",
+      st.config.crop ? "Square marked." : "Square not marked yet.",
+      ready ? "Reference photos ready for every step." : "Some steps have no reference photos yet.",
+      st.guard === false ? "The hand check is not working on this laptop, so no photo will be sent." : "",
+    ].join(" ");
+  }
+  async function takeSample(step, kind, btn) {
+    btn.disabled = true;
+    $("photo-msg").textContent = "Taking the photo";
+    try {
+      const shot = await cam.shot(st.config.crop || crop);
+      const r = await api("/api/tap/sample", { step, kind, jpeg: cam.jpeg(shot.canvas) });
+      if (r.ok && r.body && r.body.retake) { $("photo-msg").textContent = `A ${r.body.found} is in the square. Not saved. Hands away and try again.`; return; }
+      if (!r.ok) { $("photo-msg").textContent = (r.body && r.body.error) || "Not saved."; return; }
+      st = r.body;
+      $("last").src = cam.jpeg(shot.canvas); $("last").style.display = "block";
+      $("photo-msg").textContent = `Saved (${shot.ms} ms${shot.lit ? ", square lit" : ", no table view"}).`;
+      const row = st.steps.find((x) => x.id === step);
+      if (row && !row.refs && row.right >= 2 && row.wrong >= 2) { const b = await api("/api/tap/refs", { step }); if (b.ok) st = b.body; }
+      render();
+    } catch (e) { $("photo-msg").textContent = "The camera is not open. Press \"Use this camera\"."; }
+    finally { btn.disabled = false; }
+  }
+
+  // ---- 5. band ----
+  function drawBand() {
+    const b = st.band || {};
+    $("band-state").textContent = b.connected ? `Band on (${b.port})` : "Band off";
+    $("band-state").className = b.connected ? "good" : "warn";
+    if (document.activeElement !== $("strength")) $("strength").value = b.strength;
+    $("strength-v").textContent = b.strength;
+  }
+  $("band-test").addEventListener("click", () => api("/api/tap/band", { action: "test" }));
+  $("band-stop").addEventListener("click", () => api("/api/tap/band", { action: "stop" }));
+  $("strength").addEventListener("change", async () => { const r = await api("/api/tap/band", { action: "strength", value: Number($("strength").value) }); if (r.ok) { st.band = r.body.band; drawBand(); } });
+
+  render(); drawBand();
+  setInterval(async () => { const r = await api("/api/tap/status"); if (r.ok && r.body && r.body.enabled) { st.band = r.body.band; drawBand(); } }, 2000);
+})();
+</script>
+</body>
+</html>

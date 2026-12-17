@@ -68,7 +68,8 @@ def check_port(port: int, media: Path | None) -> int:
         print("  Robots are ON here, so this is not a robots-off check. Nothing else tested.")
         return 1
 
-    routes = ["/api/state", "/api/labels", "/api/tests", "/api/rec", *ROBOT_ROUTES, "/api/table/video"]
+    routes = ["/api/state", "/api/labels", "/api/tests", "/api/rec", *ROBOT_ROUTES, "/api/table/video",
+              "/api/coach/step"]
     status, raw, _ = get(port, "/api/rec")
     rec_ids = [r.get("id") for r in (json.loads(raw).get("recordings") or [])] if status == 200 else []
     for rid in rec_ids:
