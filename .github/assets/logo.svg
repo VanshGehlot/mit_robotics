@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="MueKru logo: an open hand with one gold fingertip">
+  <rect width="256" height="256" rx="58" fill="#0f4a3a"/>
+  <!-- fingers -->
+  <rect x="62" y="84" width="26" height="92" rx="13" fill="#f5f4ef"/>
+  <rect x="96" y="58" width="26" height="118" rx="13" fill="#f5f4ef"/>
+  <rect x="130" y="50" width="26" height="126" rx="13" fill="#f5f4ef"/>
+  <rect x="164" y="70" width="26" height="106" rx="13" fill="#f5f4ef"/>
+  <!-- palm -->
+  <path d="M62 150h128v22c0 26-21 44-47 44h-34c-26 0-47-18-47-44z" fill="#f5f4ef"/>
+  <!-- thumb -->
+  <rect x="34" y="130" width="26" height="70" rx="13" transform="rotate(-38 47 165)" fill="#f5f4ef"/>
+  <!-- the teaching fingertip -->
+  <circle cx="143" cy="63" r="13" fill="#f5a81c"/>
+</svg>
