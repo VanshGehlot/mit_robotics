@@ -206,6 +206,7 @@ input.time { width: 108px; text-align: center; font-variant-numeric: tabular-num
 
 /* hands */
 .result { font-size: 20px; font-weight: 600; margin-top: 14px; }
+.box.busy { opacity: 0.72; pointer-events: none; }
 
 /* steps */
 .timeline { position: relative; height: 30px; margin-top: 10px; border-radius: 6px; background: var(--track); max-width: 960px; overflow: hidden; }
@@ -394,3 +395,93 @@ input.time { width: 108px; text-align: center; font-variant-numeric: tabular-num
 .cover-c { width: 100%; height: 44px; display: block; border-radius: 6px; background: #f3f4f0; }
 .cover .legend { flex-wrap: wrap; font-size: 14px; }
 .cover-note { color: var(--muted); }
+
+/* lesson screen 2 layout (onboard Review step) */
+.step-card .ob-s2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 28px;
+  margin: 16px 0 20px;
+  align-items: start;
+}
+.step-card .ob-s2 .s2-video { position: relative; border-radius: 12px; overflow: hidden; background: #072219; }
+.step-card .ob-s2 .s2-video video { width: 100%; display: block; aspect-ratio: 16 / 10; object-fit: cover; cursor: pointer; }
+.step-card .ob-s2 .play-btn {
+  position: absolute; left: 14px; bottom: 14px; width: 48px; height: 48px; border-radius: 50%;
+  background: rgba(7, 34, 25, 0.82); display: grid; place-items: center;
+}
+.step-card .ob-s2 .play-btn svg { width: 22px; height: 22px; fill: #fff; }
+.step-card .ob-s2 .play-btn .i-pause { display: none; }
+.step-card .ob-s2 .play-btn.playing .i-play { display: none; }
+.step-card .ob-s2 .play-btn.playing .i-pause { display: block; }
+.step-card .ob-s2 .timeline { position: relative; height: 40px; margin-top: 14px; }
+.step-card .ob-s2 .tl-segs { position: absolute; inset: 0; }
+.step-card .ob-s2 .tl-seg {
+  position: absolute; top: 0; bottom: 0; border: 0; border-radius: 6px;
+  background: var(--track); color: var(--accent); font-size: 14px; font-weight: 700;
+  display: grid; place-items: center; border: 2px solid var(--paper); cursor: pointer;
+}
+.step-card .ob-s2 .tl-seg.approved { background: var(--accent-soft); box-shadow: inset 0 -3px 0 var(--left); }
+.step-card .ob-s2 .tl-seg.sel { background: var(--accent); color: #fff; }
+.step-card .ob-s2 .tl-head {
+  position: absolute; top: -5px; bottom: -5px; width: 2px; border-radius: 1px;
+  background: var(--ink); left: 0; pointer-events: none;
+}
+.step-card .ob-s2 .tl-scale {
+  display: flex; justify-content: space-between; font-size: 14px; color: var(--muted);
+  margin-top: 6px; font-family: ui-monospace, Menlo, Consolas, monospace;
+}
+.step-card .ob-s2 .approve-summary {
+  margin-top: 18px; padding: 16px 18px; border-radius: 12px; background: var(--card);
+  border: 1px solid var(--line);
+}
+.step-card .ob-s2 .as-count { font-size: 22px; font-weight: 700; }
+.step-card .ob-s2 .as-count span { color: var(--left); }
+.step-card .ob-s2 .meter { height: 10px; border-radius: 999px; background: var(--track); overflow: hidden; margin-top: 10px; }
+.step-card .ob-s2 .meter i { display: block; height: 100%; width: 0; background: var(--left); transition: width 200ms; }
+.step-card .ob-s2 .as-note { font-size: 15px; color: var(--muted); margin-top: 8px; }
+.step-card .ob-s2 .s2-right { display: flex; flex-direction: column; min-height: 0; max-height: min(72vh, 820px); }
+.step-card .ob-s2 .s2-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+.step-card .ob-s2 .badge {
+  font-size: 15px; font-weight: 700; padding: 6px 12px; border-radius: 8px;
+  background: var(--accent); color: #fff;
+}
+.step-card .ob-s2 .badge.placeholder { background: #fbf1dc; color: #5c4200; box-shadow: inset 0 0 0 1px var(--left); }
+.step-card .ob-s2 .s2-hint { font-size: 15px; color: var(--muted); }
+.step-card .ob-s2 .review-list {
+  flex: 1; min-height: 0; overflow-y: auto; padding-right: 4px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.step-card .ob-s2 .rv {
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+}
+.step-card .ob-s2 .rv.sel { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.step-card .ob-s2 .rv.approved .rv-num { background: var(--left); color: #fff; border-color: var(--left); }
+.step-card .ob-s2 .rv-main {
+  display: grid; grid-template-columns: 40px 1fr auto auto; gap: 12px; align-items: center;
+  padding: 12px 14px; cursor: pointer;
+}
+.step-card .ob-s2 .rv-num {
+  width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 16px; font-weight: 700; border: 2px solid var(--line-2);
+}
+.step-card .ob-s2 .rv-en { font-size: 18px; font-weight: 700; line-height: 1.3; }
+.step-card .ob-s2 .rv-tr { font-size: 15px; color: var(--muted); margin-top: 2px; display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline; }
+.step-card .ob-s2 .rv-tr .missing { color: var(--muted-2); font-style: italic; }
+.step-card .ob-s2 .rv-time { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.step-card .ob-s2 .rv-approve {
+  height: 36px; padding: 0 12px 0 10px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px;
+  font-size: 14px; font-weight: 600; box-shadow: inset 0 0 0 1px var(--line-2); color: var(--muted); opacity: 0.95;
+}
+.step-card .ob-s2 .rv-approve svg { width: 16px; height: 16px; }
+.step-card .ob-s2 .rv.approved .rv-approve { background: #fbf1dc; color: #6a4a00; box-shadow: none; }
+.step-card .ob-s2 .rv-langs { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
+.step-card .ob-s2 .rv-langs .lp { font-style: normal; font-size: 12px; padding: 0 5px; border-radius: 4px; background: #eef1ee; color: var(--muted); }
+.step-card .ob-s2 .rv-langs .lp.draft { background: #fbf1dc; color: #8a5a00; }
+.step-card .ob-s2 .rv-langs .lp.checked { background: var(--accent-soft); color: var(--accent); }
+.step-card .ob-s2 .rv-langs .lp.missing { background: none; color: var(--muted-2); text-decoration: line-through; }
+.step-card .review-ready { margin-top: 8px; }
+@media (max-width: 1100px) {
+  .step-card .ob-s2 { grid-template-columns: 1fr; }
+  .step-card .ob-s2 .s2-right { max-height: none; }
+}

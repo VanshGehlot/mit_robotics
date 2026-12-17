@@ -106,7 +106,7 @@ The starter set is a test pattern video with three placeholder steps and no cons
 | `./run.sh --stage` | Test the learner on a short set of steps |
 | `./run.sh --kiosk` | Full screen window for a stage, screen kept awake |
 
-Finding hands in your own video needs a few extra packages (`mediapipe`, `opencv-python`, `numpy`) in a Python 3.12 environment. The lesson side works without them.
+Finding hands in your own video needs a few extra packages (`mediapipe`, `opencv-python`, `numpy`) in a Python 3.12 environment. The lesson side works without them. Local step drafting uses the same stack; optional `torch`, `transformers`, and `pillow` add BLIP scene captions on the laptop (no network).
 
 ## The screens
 
@@ -166,7 +166,7 @@ The plan is a share each time his recording teaches (the number is not decided y
 Training centres and factories pay for lessons. Robot labs pay for licensed, consented hand data.
 
 **Does anything leave the laptop?**
-Only one thing can: drafting the steps sends frames to an AI service, and only after he has agreed, ownership is confirmed and someone ticks a box. Everything else, including hand tracking, runs locally.
+Step drafting runs on the laptop by default (scene cuts plus optional BLIP captions). Cloud AI drafting is optional and still needs his consent before frames leave. Hand tracking and the rest stay local.
 
 **Can I use my own video?**
 Yes. Any work video from 5 seconds to 2 minutes. For 3D hands you need a calibrated stereo pair.

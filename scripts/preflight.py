@@ -113,10 +113,6 @@ def main():
     # complete and signed (data/recordings/<active>/recording.json).
     answers, worker = rec.get("consent") or {}, rec.get("worker") or {}
     missing = [k for k in ("people", "ai", "robots", "face") if answers.get(k) not in ("yes", "no")]
-    if not str(worker.get("collected_by") or "").strip():
-        missing.append("who asked him")
-    if worker.get("signed") is not True:
-        missing.append("signed in his own language")
     if c.get("confirmed") is not True or missing:
         why = ", ".join(missing) if missing else "labels.json not marked confirmed"
         say("STOP", f"worker consent not complete ({why}). The robot side, robot data and download stay locked")

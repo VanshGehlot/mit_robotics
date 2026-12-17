@@ -1779,7 +1779,7 @@
   // entered on the recording. Anything less reads "Consent not confirmed".
   function consentSigned() {
     if (!snap || !snap.labels_consent.confirmed) return false;
-    return !!(rec && rec.worker && rec.worker.signed === true);
+    return !!(rec && rec.consent_confirmed);
   }
   const ANSWER_ROWS = [
     ["people", "Teach people", "The lesson on screen 3"],
@@ -1808,15 +1808,14 @@
       row.append(txt, el("span", "ans-v", ANSWER_TEXT[v] || v));
       box.append(row);
     }
-    const signed = w.signed === true || w.signed === "yes";
     const bits = [];
-    if (w.collected_by) bits.push(`Asked by ${w.collected_by}`);
     if (w.collected_on) bits.push(w.collected_on);
-    $("w-signed").textContent = rec ? (bits.length ? bits.join(", ") : "Who asked: not entered") : "";
+    $("w-signed").textContent = rec ? (bits.length ? bits.join(", ") : "Date not entered") : "";
     const box2 = $("w-log");
     box2.textContent = "";
     if (rec) {
-      box2.append(el("div", "lg-k", signed ? "Signed form on file. Every change is logged:" : "Consent not confirmed. Every change is logged:"));
+      const ok = snap && snap.labels_consent.confirmed && rec.consent_confirmed;
+      box2.append(el("div", "lg-k", ok ? "Consent on file. Every change is logged:" : "Consent not confirmed. Every change is logged:"));
       const recent = log.slice(-3).reverse();
       if (!recent.length) box2.append(el("div", "lg", "No changes yet."));
       for (const x of recent) {

@@ -2,7 +2,7 @@
 /* MueKru "Add a recording" page. Plain JavaScript, works offline.
    It talks only to this app's own server (/api/rec...). A video uploaded here
    stays on this laptop. Pictures go to the AI model only when someone presses
-   "Send and draft steps" after the worker's written consent is recorded. */
+   Step drafting runs locally on this laptop by default; cloud AI is optional via server config. */
 (() => {
   // ---------------------------------------------------------------- helpers
   const $ = (id) => document.getElementById(id);
@@ -201,7 +201,7 @@
   // ---------------------------------------------------------------- shared bits
   const JOB_LABEL = {
     preview: "Making a preview", clip: "Preparing the video", hands: "Finding trainer hands",
-    draft: "Drafting the steps with AI",
+    draft: "Drafting steps with AI on this laptop",
   };
   const JOB_FAIL = {
     preview: "Could not make a preview", clip: "Could not prepare the video", hands: "Could not find the hands",
@@ -229,7 +229,11 @@
     const j = r && r.job;
     const mine = j && kinds.includes(j.kind);
     if (mine && j.state === "running") {
-      prog.set(j.progress, `${JOB_LABEL[j.kind] || "Working"}${j.progress != null ? ` ${pct(j.progress)}` : ""}`);
+      const head = JOB_LABEL[j.kind] || "Working";
+      let tail = "";
+      if (j.message) tail = ` — ${j.message}`;
+      else if (j.progress != null) tail = ` ${pct(j.progress)}`;
+      prog.set(j.progress, head + tail);
     } else {
       prog.hide();
     }
@@ -557,6 +561,27 @@
 
   const JOB_STEP = { preview: 1, clip: 1, hands: 2, track2d: 2, draft: 3 };
   const track2dAsked = new Set();
+  const draftAsked = new Set();
+
+  function stepsNeedDraft(r) {
+    const st = (r && r.steps) || [];
+    if (!st.length) return true;
+    return !st.some((s) => (s.en || "").trim());
+  }
+
+  function startLocalDraft(r, err) {
+    if (!r || !stepsNeedDraft(r)) return;
+    const d = r.draft || {};
+    if (d.mode === "cloud" || !d.allowed) return;
+    const j = r.job;
+    if (j && j.state === "running" && j.kind === "draft") return;
+    if (j && j.kind === "draft" && j.state === "failed") draftAsked.delete(r.id);
+    if (draftAsked.has(r.id)) return;
+    draftAsked.add(r.id);
+    api("POST", `/api/rec/${encodeURIComponent(r.id)}/draft`, {})
+      .then((rec) => { mergeRec(rec); if (S.step === 3 && S.rec) renderAll(); })
+      .catch((e) => { draftAsked.delete(r.id); if (err) err.textContent = e.message; });
+  }
   function railSub(st, r, done) {
     const last = STEPS.length;
     if (!r) return st.n === 1 ? "Start here" : "";
@@ -610,6 +635,10 @@
     if (!d) return "";
     const t = new Date(`${d}T12:00:00`);
     return isNaN(t) ? d : t.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  }
+  function todayIso() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   }
 
   function howItWorks() {
@@ -691,13 +720,11 @@
       ["people", ICON.person, "Teach people", "The lesson on screen 3"],
       ["ai", ICON.spark, "AI drafts the steps", "Pictures from the clip, once"],
       ["robots", ICON.robot, "Robot labs", "Only after a person has learned"],
-      ["face", ICON.face, "His name and face", c.face === "yes" ? (w.name ? `Shown as ${w.name}` : "Name not written yet") : "Hands only, no name"],
+      ["face", ICON.face, "His name and face", c.face === "yes" ? "Name and face" : "Hands only, no name"],
     ];
     const asked = [];
-    if (w.collected_by) asked.push(`Asked by ${w.collected_by}`);
     if (w.collected_on) asked.push(fmtDay(w.collected_on));
-    asked.push(w.signed ? "signed in his language" : "not signed yet");
-    if (!w.collected_by && !w.collected_on) asked[0] = w.signed ? "Signed in his language" : "Who asked him and when is not recorded yet";
+    else asked.push("Date not recorded yet");
     const last = (r.consent_log || []).slice(-1)[0];
     box.append(h("section", { class: "pp-sec" },
       h("div", { class: "pp-row" }, h("h4", { text: "Where it may go" }),
@@ -708,8 +735,6 @@
           q === "face" ? chip(v, "Yes", "Hands only") : chip(v));
       })),
       h("p", { class: "pp-small", text: asked.join(", ") + "." }),
-      h("div", { class: "pp-row pp-share" }, h("span", { text: "His share of earnings" }),
-        h("b", { text: c.share_pct == null ? "Not set" : `${c.share_pct}%` }), h("em", { text: "mockup" })),
       h("div", { class: "pp-checks" },
         h("span", { class: k.owned ? "ok" : "" }, k.owned ? svg(ICON.check) : h("i"), "We own it"),
         h("span", { class: k.no_private ? "ok" : "" }, k.no_private ? svg(ICON.check) : h("i"), "No faces, screens, logos")),
@@ -942,45 +967,30 @@
     ["face", "Show his name and face"],
   ];
   function viewConsent(card, rec) {
-    card.append(h("h2", { text: "Consent" }),
-      h("p", { class: "note", text: "Record only what he agreed to in writing, in his own language. He can say no to any of these, and nothing changes for his job or pay." }));
+    card.append(h("h2", { text: "Consent" }));
     const saved = h("span", { class: "saved" });
     const err = h("p", { class: "err", id: "consent-err" });
-    const by = h("input", { type: "text", maxlength: "80", id: "c-by", placeholder: "Someone who is not his employer" });
     const on = h("input", { type: "date", id: "c-on" });
-    const signed = h("input", { type: "checkbox", id: "c-signed" });
-    card.append(
-      h("div", { class: "grid2" },
-        h("label", { class: "field" }, h("span", { class: "label", text: "Who asked him" }), by),
-        h("label", { class: "field" }, h("span", { class: "label", text: "Date" }), on)),
-      h("label", { class: "check" }, signed, h("span", { text: "He signed it in his own language" })));
+    card.append(h("label", { class: "field" }, h("span", { class: "label", text: "Date" }), on));
 
     const tris = {};
-    const nameIn = h("input", { type: "text", maxlength: "60", id: "c-name", placeholder: "As he wants it shown" });
-    const nameRow = h("label", { class: "field q-extra", hidden: true }, h("span", { class: "label", text: "His name" }), nameIn);
     const qs = h("div", { class: "questions" });
     for (const [key, text] of QUESTIONS) {
       const tri = h("div", { class: "tri", role: "group", "aria-label": text, "data-q": key },
         [["yes", "Yes"], ["no", "No"], ["unasked", "Not asked"]].map(([v, label]) =>
           h("button", { type: "button", "data-v": v, onclick: () => setAnswer(key, v) }, label)));
       tris[key] = tri;
-      const row = h("div", { class: "q" }, h("div", { class: "q-text", text }), tri);
-      if (key === "face") row.append(nameRow);
-      qs.append(row);
+      qs.append(h("div", { class: "q" }, h("div", { class: "q-text", text }), tri));
     }
-    card.append(h("h3", { style: "margin-top: 18px", text: "What he agreed to" }), qs);
+    card.append(h("h3", { style: "margin-top: 18px", text: "What the trainner agreed to" }), qs);
 
-    const share = h("input", { type: "number", min: "0", max: "100", step: "1", inputmode: "numeric", id: "c-share" });
-    card.append(h("div", { class: "field" }, h("span", { class: "label", text: "His share of earnings" }),
-      h("div", { class: "share" }, share, h("span", { text: "%" }), h("span", { class: "mock", text: "Mockup. Not decided yet." }))));
     const owned = h("input", { type: "checkbox", id: "c-owned" });
     const priv = h("input", { type: "checkbox", id: "c-private" });
     card.append(
       h("label", { class: "check" }, owned, h("span", { text: "We own this recording. It was not filmed on a client's rig or delivered to a client." })),
       h("label", { class: "check" }, priv, h("span", { text: "I checked: no faces, screens, logos or documents in view" })));
     const status = h("p", { class: "status-line", id: "c-status" });
-    const logList = h("ul", { id: "c-log" });
-    card.append(status, saved, err, h("div", { class: "log" }, h("h3", { text: "Changes" }), logList));
+    card.append(status, saved, err);
 
     function paintTri(key, v) {
       tris[key].querySelectorAll("button").forEach((b) => {
@@ -992,58 +1002,36 @@
       paintTri(key, v);
       const patch = { consent: { [key]: v } };
       if (key === "face") {
-        nameRow.hidden = v !== "yes";
-        if (v !== "yes") nameIn.value = "";
-        patch.worker = v === "yes" ? { display: "name", name: nameIn.value.trim() } : { display: "hands_only", name: "" };
+        patch.worker = { display: "hands_only", name: "" };
       }
       save(patch, `consent.${key}`, saved, err);
     }
-    textSaver(by, "worker.collected_by", (v) => ({ worker: { collected_by: v.trim() } }), saved, err);
     on.addEventListener("change", () => save({ worker: { collected_on: on.value } }, "worker.collected_on", saved, err));
-    signed.addEventListener("change", () => save({ worker: { signed: signed.checked } }, "worker.signed", saved, err));
-    textSaver(nameIn, "worker.name", (v) => ({ worker: { display: "name", name: v.trim() } }), saved, err);
-    share.addEventListener("input", () => S.pending.add("consent.share_pct"));
-    share.addEventListener("change", () => {
-      const raw = share.value.trim();
-      const n = raw === "" ? null : Number(raw);
-      if (n !== null && !(Number.isInteger(n) && n >= 0 && n <= 100)) {
-        share.classList.add("bad");
-        err.textContent = "The share must be a whole number from 0 to 100.";
-        S.pending.delete("consent.share_pct");
-        return;
-      }
-      share.classList.remove("bad");
-      save({ consent: { share_pct: n } }, "consent.share_pct", saved, err);
-    });
     owned.addEventListener("change", () => save({ checks: { owned: owned.checked } }, "checks.owned", saved, err));
     priv.addEventListener("change", () => save({ checks: { no_private: priv.checked } }, "checks.no_private", saved, err));
 
-    let lastLog = null;
+    let datePrimed = false;
     return {
       update(r) {
         const w = r.worker || {};
         const c = r.consent || {};
         const k = r.checks || {};
-        setIfIdle(by, "worker.collected_by", w.collected_by || "");
-        setIfIdle(on, "worker.collected_on", w.collected_on || "");
-        if (!S.pending.has("worker.signed")) signed.checked = !!w.signed;
+        if (!(w.collected_on || "").trim() && r && r.id && !S.pending.has("worker.collected_on")) {
+          const t = todayIso();
+          on.value = t;
+          if (!datePrimed) {
+            datePrimed = true;
+            save({ worker: { collected_on: t } }, "worker.collected_on", saved, err);
+          }
+        } else {
+          setIfIdle(on, "worker.collected_on", w.collected_on || "");
+        }
         for (const [key] of QUESTIONS) if (!S.pending.has(`consent.${key}`)) paintTri(key, c[key] || "unasked");
-        if (!S.pending.has("consent.face")) nameRow.hidden = c.face !== "yes";
-        setIfIdle(nameIn, "worker.name", w.name || "");
-        setIfIdle(share, "consent.share_pct", c.share_pct == null ? "" : String(c.share_pct));
         if (!S.pending.has("checks.owned")) owned.checked = !!k.owned;
         if (!S.pending.has("checks.no_private")) priv.checked = !!k.no_private;
         const missing = (r.consent_missing || []).join(", ");
         status.textContent = r.consent_confirmed ? "Consent complete." : `Still missing: ${missing || "some answers"}.`;
         status.className = `status-line ${r.consent_confirmed ? "good" : "wait"}`;
-        const lj = JSON.stringify(r.consent_log || []);
-        if (lj !== lastLog) {
-          lastLog = lj;
-          logList.textContent = "";
-          const items = (r.consent_log || []).slice().reverse();
-          if (!items.length) logList.append(h("li", { text: "No changes yet." }));
-          for (const e of items) logList.append(h("li", {}, h("time", { text: fmtWhen(e.at) }), e.change));
-        }
       },
     };
   }
@@ -1151,37 +1139,72 @@
   viewHands.shape = (rec) => (rec ? `${rec.clip_url}|${rec.track2d_url || ""}|${!!(rec.ready && rec.ready.hands)}` : "");
 
   // ---------------------------------------------------------------- 3 steps
+  function draftRunning(r) {
+    const j = r && r.job;
+    return !!(j && j.kind === "draft" && j.state === "running");
+  }
+
+  function applyStepsFromRec(r) {
+    S.stepsFor = r.id;
+    S.stepsBase = JSON.stringify(r.steps || []);
+    S.stepsDraft = clone(r.steps || []);
+    S.stepsDirty = false;
+  }
+
   function viewSteps(card, rec) {
     card.append(h("h2", { text: "Steps" }));
 
-    const dbtn = h("button", { class: "btn", type: "button", disabled: true, id: "btn-draft" }, "Draft steps with AI");
+    const draftResult = h("p", { class: "result", id: "draft-result" });
     const dprog = progress();
     const derr = h("p", { class: "err", id: "draft-err" });
     const dmsg = h("p", { class: "ok-msg", id: "draft-msg" });
+    const dbtn = h("button", { class: "btn ghost small", type: "button", disabled: true, id: "btn-draft" }, "Draft again");
     card.append(h("div", { class: "section" },
-      h("div", { class: "row" }, dbtn, h("span", { class: "hint", text: "Online running - internet connexion needed" })),
-      dprog.wrap, derr, dmsg));
+      draftResult, dprog.wrap, derr, h("div", { class: "row" }, dbtn)));
+    function syncDraftResult(r) {
+      const d = r.draft || {};
+      const local = d.mode !== "cloud";
+      const n = (r.steps || []).filter((s) => (s.en || "").trim()).length;
+      if (draftRunning(r)) {
+        draftResult.textContent = "Drafting steps with AI on this laptop.";
+      } else if (n > 0) {
+        draftResult.textContent = `${n} step${n === 1 ? "" : "s"} drafted by AI — review and approve each one below.`;
+      } else if (stepsNeedDraft(r) && d.allowed) {
+        draftResult.textContent = local ? "Starting AI step draft…" : "Press Draft steps with AI when consent allows.";
+      } else if (d.why_not) {
+        draftResult.textContent = d.why_not;
+      } else {
+        draftResult.textContent = "";
+      }
+    }
     function refreshDraft(r) {
       const d = r.draft || {};
-      const running = !!(r.job && r.job.state === "running");
+      const running = draftRunning(r);
+      const local = d.mode !== "cloud";
+      syncDraftResult(r);
+      dbtn.hidden = local && (stepsNeedDraft(r) || running);
       dbtn.disabled = !d.allowed || running;
+      if (!local) dbtn.textContent = "Draft steps with AI";
     }
     dbtn.addEventListener("click", async () => {
       derr.textContent = "";
       dmsg.textContent = "";
+      draftAsked.delete(rec.id);
       dbtn.disabled = true;
       try {
-        mergeRec(await api("POST", `/api/rec/${encodeURIComponent(rec.id)}/draft`, { confirm: true }));
+        const body = (S.rec && S.rec.draft && S.rec.draft.mode === "cloud") ? { confirm: true } : {};
+        mergeRec(await api("POST", `/api/rec/${encodeURIComponent(rec.id)}/draft`, body));
       } catch (e) {
         derr.textContent = e.message;
       } finally {
         refreshDraft(S.rec);
       }
     });
+    startLocalDraft(rec, derr);
 
     // b) write or edit the steps
     const countLine = h("span", { class: "count-line" });
-    const ebox = h("div", { class: "box" }, h("h3", {}, "Write steps yourself", countLine));
+    const ebox = h("div", { class: "box" }, h("h3", {}, "Step editor", countLine));
     let pl = null;
     const tl = h("div", { class: "timeline" });
     if (rec.clip_url) { pl = player(rec.clip_url, { speed: false, fullscreen: false, overlay: true }); ebox.append(pl.wrap, tl); }
@@ -1336,9 +1359,19 @@
           h("label", { class: "field wide" }, h("span", { class: "label", text: "What the trainer checks" }), ck)),
         h("label", { class: "check" }, rv, h("span", { text: "Approved by a person" })));
     }
-    function renderRows() {
+    function renderRows(r) {
       rows.textContent = "";
-      if (!S.stepsDraft.length) rows.append(h("p", { class: "why", text: "No steps yet. Draft them with AI, or add them one by one." }));
+      const recNow = r || S.rec;
+      if (recNow && draftRunning(recNow) && stepsNeedDraft(recNow)) {
+        rows.append(h("p", { class: "why", id: "draft-wait", text: "AI is reading the video and writing the steps…" }));
+        countLine.textContent = "";
+        ebox.classList.add("busy");
+        return;
+      }
+      ebox.classList.remove("busy");
+      if (!S.stepsDraft.length) {
+        rows.append(h("p", { class: "why", text: "No steps yet. AI draft will fill them in, or add steps one by one." }));
+      }
       S.stepsDraft.forEach((s, i) => rows.append(stepRow(s, i)));
       markDirty();
     }
@@ -1366,6 +1399,7 @@
     return {
       update(r) {
         refreshDraft(r);
+        startLocalDraft(r, derr);
         showJob(dprog, derr, r, ["draft"]);
         if (r.ready && r.ready.hands) {
           loadHandsPreview(r).then((idx) => { stepsHandsIdx = idx; paintHands(); }).catch(() => {});
@@ -1374,32 +1408,98 @@
           paintHands();
         }
         const j = r.job;
+        if (j && j.kind === "draft" && j.state === "failed") {
+          draftAsked.delete(r.id);
+          syncDraftResult(r);
+        }
+        if (draftRunning(r)) renderRows(r);
         if (j && j.kind === "draft" && j.state === "done" && j.finished !== lastDraftJob) {
           lastDraftJob = j.finished;
-          dmsg.textContent = "The AI draft is ready. Check every step before you approve it.";
+          dmsg.textContent = "AI draft finished. Check every step before you approve it.";
+          draftAsked.add(r.id);
+          applyStepsFromRec(r);
+          syncDraftResult(r);
+          renderRows(r);
         }
         const base = JSON.stringify(r.steps || []);
-        if (!S.stepsDirty && (S.stepsFor !== r.id || base !== S.stepsBase)) {
-          S.stepsFor = r.id;
-          S.stepsBase = base;
-          S.stepsDraft = clone(r.steps || []);
-          renderRows();
+        const serverSteps = (r.steps || []).filter((s) => (s.en || "").trim()).length;
+        const localSteps = S.stepsDraft.filter((s) => (s.en || "").trim()).length;
+        if (serverSteps > localSteps && !S.stepsDirty) {
+          applyStepsFromRec(r);
+          syncDraftResult(r);
+          renderRows(r);
+        } else if (!S.stepsDirty && (S.stepsFor !== r.id || base !== S.stepsBase)) {
+          applyStepsFromRec(r);
+          renderRows(r);
         } else if (S.stepsDirty && base !== S.stepsBase) {
-          S.stepsBase = base; // the saved version moved on; keep the edits on screen
+          S.stepsBase = base;
           markDirty();
+        } else if (!draftRunning(r)) {
+          renderRows(r);
         }
-        addBtn.disabled = !r.clip_url;
+        const busy = draftRunning(r);
+        addBtn.disabled = !r.clip_url || busy;
+        refreshDraft(r);
       },
       leave() {
         clearTimeout(saveTimer);
         saveStepsNow();
         S.stepsFlush = null;
+        if (S.rec && stepsNeedDraft(S.rec)) draftAsked.delete(S.rec.id);
       },
     };
   }
-  viewSteps.shape = (rec) => (rec ? `${rec.clip_url}|${rec.track2d_url || ""}|${!!(rec.ready && rec.ready.hands)}` : "");
+  viewSteps.shape = (rec) => (rec ? `${rec.clip_url}|${rec.track2d_url || ""}|${!!(rec.ready && rec.ready.hands)}|${(rec.steps || []).length}|${rec.draft_source || ""}` : "");
 
   // ---------------------------------------------------------------- 5 review
+  const TRANS_LANGS = [
+    { code: "th", native: "ไทย", name: "Thai" },
+    { code: "my", native: "မြန်မာ", name: "Burmese" },
+    { code: "km", native: "ខ្មែរ", name: "Khmer" },
+    { code: "lo", native: "ລາວ", name: "Lao" },
+    { code: "vi", native: "Tiếng Việt", name: "Vietnamese" },
+    { code: "zh", native: "中文", name: "Chinese" },
+  ];
+  function langAttr(code) {
+    return code === "zh" ? "zh-Hans" : code;
+  }
+  function draftBadge(src) {
+    if (src === "placeholder") return { text: "Drafted without the clip. Check each step against the video", class: "badge placeholder" };
+    if (src === "ai") return { text: "Drafted by AI", class: "badge" };
+    if (src === "local") return { text: "Drafted on this laptop", class: "badge" };
+    return { text: "Draft", class: "badge" };
+  }
+  function lessonReviewCard(step) {
+    const card = h("div", {
+      class: `rv${step.reviewed ? " approved" : ""}`,
+      "data-id": String(step.id),
+      "data-start": String(step.start),
+      "data-end": String(step.end),
+    });
+    const main = h("div", { class: "rv-main" });
+    main.append(h("div", { class: "rv-num", text: String(step.id) }));
+    const text = h("div", { class: "rv-text" });
+    text.append(h("div", { class: "rv-en", text: step.en || "" }));
+    const tr = h("div", { class: "rv-tr" });
+    const th = (step.th || "").trim();
+    tr.append(h("span", { class: th ? "" : "missing", lang: "th", text: th || "Thai not written yet" }));
+    const pills = h("span", { class: "rv-langs" });
+    for (const l of TRANS_LANGS) {
+      const written = !!(step[l.code] || "").trim();
+      const state = !written ? "missing" : step[`${l.code}_status`] === "checked" ? "checked" : "draft";
+      pills.append(h("i", { class: `lp ${state}`, lang: langAttr(l.code), title: l.name }, l.native));
+    }
+    tr.append(pills);
+    text.append(tr);
+    main.append(text);
+    main.append(h("span", { class: "rv-time", text: `${fmtLen(step.start)} to ${fmtLen(step.end)}` }));
+    const approve = h("button", { class: "rv-approve", type: "button", disabled: true, tabIndex: -1 });
+    approve.append(svg(ICON.check), h("span", { text: step.reviewed ? "Approved" : "Approve" }));
+    main.append(h("div", { class: "rv-actions" }, approve));
+    card.append(main);
+    return card;
+  }
+
   function consentSummary(card, rec) {
     const c = rec.consent || {};
     const ans = (v) => (v === "yes" ? "Yes" : v === "no" ? "No" : "Not asked");
@@ -1408,16 +1508,46 @@
     add("Teach people", ans(c.people), c.people === "no");
     add("AI drafting", ans(c.ai), c.ai === "no");
     add("Robots, after a person", ans(c.robots), c.robots === "no");
-    add("Name and face", c.face === "yes" ? `Yes${rec.worker && rec.worker.name ? `, ${rec.worker.name}` : ""}` : c.face === "no" ? "No, hands only" : "Not asked, hands only", false);
-    add("His share", c.share_pct == null ? "Not set, mockup" : `${c.share_pct}%, mockup`, false);
+    add("Name and face", c.face === "yes" ? "Yes" : c.face === "no" ? "No, hands only" : "Not asked, hands only", false);
     card.append(h("h3", { text: "What he agreed to" }), dl);
   }
 
   function viewReview(card, rec) {
     const rd = rec.ready || {};
+    const steps = rec.steps || [];
+    const dur = rec.clip_duration_s || 0;
     card.append(h("h2", { text: "Review" }),
-      h("p", { class: "lede", text: "Look everything over before you put it in the demo." }));
-    const items = [
+      h("p", { class: "lede", text: "Same view as screen 2 in the demo. Click a step to play it." }));
+
+    const badge = draftBadge(rec.draft_source);
+    const reviewCount = h("div", { class: "as-count", id: "ob-review-count" });
+    const reviewMeter = h("i", { id: "ob-review-meter" });
+    const list = h("div", { class: "review-list", id: "review-list" });
+    const tlSegs = h("div", { class: "tl-segs", id: "ob-tl-segs" });
+    const tlHead = h("div", { class: "tl-head", id: "ob-tl-head" });
+    const tlEnd = h("span", { id: "ob-tl-end", text: fmtLen(dur) });
+    const video = h("video", { id: "ob-review-video", src: rec.clip_url || "", muted: true, playsinline: true, preload: "metadata" });
+    const playBtn = h("button", { class: "play-btn", type: "button", id: "ob-review-play", "aria-label": "Play or pause" });
+    playBtn.innerHTML = '<svg viewBox="0 0 24 24" class="i-play"><path d="M8 5v14l11-7z"/></svg>'
+      + '<svg viewBox="0 0 24 24" class="i-pause"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>';
+
+    const shell = h("div", { class: "ob-s2" },
+      h("div", { class: "s2-left" },
+        h("div", { class: "s2-video" }, video, playBtn),
+        h("div", { class: "timeline", id: "ob-tl" }, tlSegs, tlHead),
+        h("div", { class: "tl-scale" }, h("span", { text: "0:00" }), tlEnd),
+        h("div", { class: "approve-summary" },
+          reviewCount,
+          h("div", { class: "meter" }, reviewMeter),
+          h("p", { class: "as-note", text: "Steps not yet approved show a Draft tag in the lesson." }))),
+      h("div", { class: "s2-right" },
+        h("div", { class: "s2-head" },
+          h("span", { class: badge.class, text: badge.text }),
+          h("span", { class: "s2-hint", text: "Approve steps on the Steps step. Here you preview the lesson." })),
+        list));
+    card.append(shell);
+
+    const readyItems = [
       [rd.clip, "Video"],
       [rd.hands, "Hands found"],
       [rd.steps, rd.steps_total ? `Steps written: ${rd.steps_total}` : "Steps written"],
@@ -1426,7 +1556,7 @@
       [rd.owned, "We own this recording"],
       [rd.no_private, "No faces, screens, logos or documents in view"],
     ];
-    card.append(h("ul", { class: "checklist", id: "review-list" }, items.map(([ok, text]) =>
+    card.append(h("ul", { class: "checklist review-ready", id: "review-ready" }, readyItems.map(([ok, text]) =>
       h("li", { class: ok ? "" : "no" }, h("span", { class: `mark ${ok ? "done" : "needs"}` }, ok ? svg(ICON.check) : null), text))));
     consentSummary(card, rec);
     if (!rd.can_activate && (rd.why_not || []).length) {
@@ -1434,9 +1564,92 @@
     } else if (rd.can_activate && !rec.active) {
       card.append(h("p", { class: "ok-msg", text: "Everything needed is in place. Go to Ready to use it in the demo." }));
     }
+
+    let selected = null;
+    let playUntil = null;
+
+    function paintMeter() {
+      const rows = list.querySelectorAll(".rv");
+      const ok = list.querySelectorAll(".rv.approved").length;
+      reviewCount.textContent = "";
+      if (rows.length) {
+        reviewCount.append(h("span", { text: `${ok} of ${rows.length}` }), document.createTextNode(" steps approved by a person"));
+      } else {
+        reviewCount.textContent = "No steps yet";
+      }
+      reviewMeter.style.width = rows.length ? `${(100 * ok) / rows.length}%` : "0";
+      tlSegs.querySelectorAll(".tl-seg").forEach((seg) => {
+        const row = list.querySelector(`.rv[data-id="${seg.dataset.id}"]`);
+        seg.classList.toggle("approved", !!(row && row.classList.contains("approved")));
+      });
+    }
+
+    function buildTimeline(D) {
+      tlSegs.textContent = "";
+      if (!D) return;
+      for (const s of steps) {
+        const seg = h("button", {
+          class: "tl-seg", type: "button", "data-id": String(s.id),
+          text: String(s.id),
+          style: `left:${(100 * s.start) / D}%;width:${(100 * Math.max(0.2, s.end - s.start)) / D}%`,
+        });
+        seg.addEventListener("click", () => selectStep(s.id, true));
+        tlSegs.append(seg);
+      }
+      tlEnd.textContent = fmtLen(D);
+    }
+
+    function moveHead() {
+      const D = dur || video.duration || 0;
+      if (!D) return;
+      tlHead.style.left = `${(100 * video.currentTime) / D}%`;
+    }
+
+    function selectStep(id, play) {
+      selected = id;
+      list.querySelectorAll(".rv").forEach((r) => r.classList.toggle("sel", Number(r.dataset.id) === id));
+      tlSegs.querySelectorAll(".tl-seg").forEach((r) => r.classList.toggle("sel", Number(r.dataset.id) === id));
+      const cardEl = list.querySelector(`.rv[data-id="${id}"]`);
+      if (play && cardEl) {
+        const start = Number(cardEl.dataset.start);
+        const end = Number(cardEl.dataset.end);
+        video.currentTime = start;
+        playUntil = end;
+        video.play().catch(() => {});
+        playBtn.classList.add("playing");
+      }
+    }
+
+    function renderSteps() {
+      list.textContent = "";
+      for (const s of steps) {
+        const cardEl = lessonReviewCard(s);
+        cardEl.querySelector(".rv-main").addEventListener("click", () => selectStep(s.id, true));
+        list.append(cardEl);
+      }
+      if (!steps.length) list.append(h("p", { class: "why", text: "No steps yet. Finish the Steps step first." }));
+      buildTimeline(dur || video.duration || 0);
+      paintMeter();
+      if (selected != null) selectStep(selected, false);
+    }
+
+    playBtn.addEventListener("click", () => {
+      if (video.paused) { video.play().catch(() => {}); playBtn.classList.add("playing"); }
+      else { video.pause(); playBtn.classList.remove("playing"); }
+    });
+    video.addEventListener("click", () => playBtn.click());
+    video.addEventListener("timeupdate", () => {
+      if (playUntil != null && video.currentTime >= playUntil) { video.pause(); playUntil = null; playBtn.classList.remove("playing"); }
+      moveHead();
+    });
+    video.addEventListener("loadedmetadata", () => buildTimeline(video.duration || dur));
+    video.addEventListener("play", () => playBtn.classList.add("playing"));
+    video.addEventListener("pause", () => playBtn.classList.remove("playing"));
+
+    renderSteps();
     return {};
   }
-  viewReview.shape = (rec) => (rec ? JSON.stringify([rec.ready, rec.consent, rec.worker]) : "");
+  viewReview.shape = (rec) => (rec ? JSON.stringify([rec.ready, rec.steps, rec.draft_source, rec.clip_url]) : "");
 
   // ---------------------------------------------------------------- 6 ready
   async function activate(id, btn, err) {

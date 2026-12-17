@@ -4,8 +4,9 @@ Files: `onboard.html` (shell), `onboard.css` (look), `onboard.js` (all logic, no
 Server side lives in `app/recordings.py`; this page only calls `/api/rec...`.
 
 ## Hard rules (keep them)
-- Frames leave the laptop only through `POST /api/rec/<id>/draft {"confirm": true}`, and the
-  button stays disabled until `draft.allowed` is true and the "He agreed in writing..." box is ticked.
+- Step drafting runs on this laptop by default (`scripts/draft_local.py`). Cloud AI (`scripts/label.py`
+  via `MUEKRU_DRAFT_SCRIPT`) still needs `{"confirm": true}` and his AI consent before frames leave.
+- The Steps step auto-starts local draft when there are no step instructions yet.
 - His name is asked for and shown only when `consent.face` is "yes". Otherwise the page sends
   `worker.display = "hands_only"` and an empty name (the server also clears it).
 - Thai and English only. Burmese (`my`, `my_status`) is never shown but is kept untouched in steps.
@@ -46,9 +47,9 @@ Server side lives in `app/recordings.py`; this page only calls `/api/rec...`.
 |---|---|---|---|
 | 1 Video | `viewUpload` (no rec) / `viewVideo` (`#title`, one player, no speed) | `ready.clip` and a title | `POST /api/rec/upload?name=` (raw body), `PUT /api/rec/<id> {title}` on change. The whole upload is prepared as the clip (`POST /api/rec/<id>/clip` from 0 to its length, no stereo crop). A title typed before the file is saved with the upload. Original: shows the clip and the title. |
 | 2 Hands | `viewHands` (player switches to `track2d_url` when ready) | `ready.hands` | `POST /api/rec/<id>/hands` runs `hands.py`, `hands_cutout.py`, `track2d.py`; `GET /api/rec/<id>/hands` is the coverage strip only |
-| 3 Steps | `viewSteps` (`#btn-draft`, `#srows`, `#btn-add-step`, `#steps-err`, auto-save) | every step approved | `POST /api/rec/<id>/draft {confirm:true}`, `PUT /api/rec/<id>/steps {steps}` on each edit |
-| 4 Consent | `viewConsent` (`#c-by #c-on #c-signed`, `.tri[data-q]`, `#c-name`, `#c-share`, `#c-owned #c-private`, `#c-status`, `#c-log`) | `consent_confirmed` + both checks | `PUT /api/rec/<id> {worker / consent / checks}` per field |
-| 5 Review | `viewReview` (`#review-list`, consent summary, `#why-list` when not ready) | `ready.can_activate` or `active` | read-only |
+| 3 Steps | `viewSteps` (`#draft-hint`, auto `POST .../draft` when steps empty, `#srows`, auto-save) | every step approved | `scripts/draft_local.py` via `POST /api/rec/<id>/draft`, `PUT .../steps` on each edit |
+| 4 Consent | `viewConsent` (`#c-on`, `.tri[data-q]`, `#c-owned #c-private`, `#c-status`) | `consent_confirmed` + both checks | `PUT /api/rec/<id> {worker / consent / checks}` per field |
+| 5 Review | `viewReview` (lesson-style `.ob-s2`, `#review-list` step cards, `#review-ready` checklist, consent summary) | `ready.can_activate` or `active` | read-only preview |
 | 6 Ready | `viewReady` (`#btn-activate`, `#btn-switch-back`, `#btn-delete`) | `active` | `POST /api/rec/<id>/activate`, `POST /api/rec/original/activate`, `POST /api/rec/<id>/delete` |
 
 Step editor: rows stay sorted by start time, because the server sorts by start on save (so there is
@@ -67,7 +68,7 @@ ffmpeg -v error -f lavfi -i testsrc=duration=20:size=2560x720:rate=30 -pix_fmt y
 ffmpeg -v error -f lavfi -i testsrc=duration=5:size=640x360:rate=30 -f lavfi -i sine=frequency=440:duration=5 \
   -pix_fmt yuv420p -c:a aac -shortest $T/vids/r.mp4
 MUEKRU_DATA_DIR=$T/data MUEKRU_MEDIA_DIR=$T/media MUEKRU_TTS=off MUEKRU_FREE_MARGIN=0 \
-  MUEKRU_LABEL_SCRIPT=$PWD/tests/fake_label.py .venv/bin/python app/server.py --port 8794 --rehearsal &
+  MUEKRU_DRAFT_SCRIPT=$PWD/tests/fake_draft.py .venv/bin/python app/server.py --port 8794 --rehearsal &
 MUEKRU_ONBOARD_URL=http://127.0.0.1:8794 MUEKRU_MEDIA_DIR=$T/media MUEKRU_TEST_VIDEOS=$T/vids node tests/e2e_onboard.mjs
 ```
 Then stop that server and delete `$T`. Screenshots go to `/tmp/muekru_clips/onboard_*.png`.

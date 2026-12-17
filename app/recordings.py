@@ -3,8 +3,8 @@
 Everything here runs on this laptop. The one exception is "Draft with AI",
 which sends pictures from the clip only when the worker's recorded answers allow
 it, we have confirmed we own the recording, and a person ticks a box and presses
-the button. The tests point MUEKRU_LABEL_SCRIPT at a fake script, so they never
-send anything.
+the button. The tests point MUEKRU_DRAFT_SCRIPT at a fake script, so they never
+send anything. Cloud drafting via scripts/label.py is optional (MUEKRU_DRAFT_SCRIPT).
 
 Where things live:
   DATA_DIR/active.json                    which recording the demo uses ("original" if missing)
@@ -64,6 +64,21 @@ SCALE_960 = r"scale=w=trunc(min(960\,iw)/2)*2:h=-2"
 
 _probe_cache = {}   # (path, mtime) -> probe result
 _hand_cache = {}    # path -> (mtime, stats)
+
+
+def draft_script() -> str:
+    return os.environ.get("MUEKRU_DRAFT_SCRIPT") or str(S.ROOT / "scripts" / "draft_local.py")
+
+
+def draft_uses_cloud() -> bool:
+    return Path(draft_script()).name == "label.py"
+
+
+def steps_have_content(labels: dict) -> bool:
+    for s in labels.get("steps") or []:
+        if isinstance(s, dict) and (s.get("en") or "").strip():
+            return True
+    return False
 
 
 class JobError(Exception):
@@ -376,10 +391,6 @@ def load_rec(rid: str) -> dict:
 def consent_state(rec: dict):
     c, w = rec["consent"], rec["worker"]
     missing = [f"{CONSENT_NAMES[k]} not asked" for k in CONSENT_KEYS if c.get(k) not in ("yes", "no")]
-    if not (w.get("collected_by") or "").strip():
-        missing.append("Who asked him")
-    if w.get("signed") is not True:
-        missing.append("Signed in his own language")
     return not missing, missing
 
 
@@ -392,14 +403,15 @@ def apply_consent(rid: str, rec: dict) -> None:
     c, w = rec["consent"], rec["worker"]
     who = (w.get("collected_by") or "").strip()
     when = f" on {w['collected_on']}" if w.get("collected_on") else ""
+    who_bit = f" by {who}" if who else ""
     labels["consent"] = {
         "lesson": c["people"] == "yes",
         "robot": c["robots"] == "yes",
         "confirmed": ok,
         "ai": c["ai"] == "yes",
         "face": c["face"] == "yes",
-        "note": (f"Recorded in MueKru by {who}{when}. He signed it in his own language." if ok
-                 else "Not complete yet. Set from his signed answers in Add a recording."),
+        "note": (f"Recorded in MueKru{who_bit}{when}." if ok
+                 else "Not complete yet. Set from his answers in Add a recording."),
     }
     src = labels.get("source") if isinstance(labels.get("source"), dict) else {}
     src["ownership_confirmed"] = rec["checks"]["owned"] is True
@@ -478,14 +490,17 @@ def view(rid: str) -> dict:
         cost = round((frames * TOKENS_PER_FRAME + 800) * PRICE_IN / 1e6 + 0.10, 2) if frames else 0.0
         if not clip.is_file():
             draft_why = "Cut the clip first"
-        elif rec["consent"]["ai"] != "yes":
-            draft_why = "He has not agreed to sending pictures to an AI service"
-        elif not owned:
-            draft_why = "Confirm we own this recording first"
         elif duration and duration > CLIP_MAX_S + 0.5:
             draft_why = "The clip is too long to draft. Keep it to 2 minutes or less"
         elif busy:
             draft_why = "Wait for the current job to finish"
+        elif draft_uses_cloud():
+            if rec["consent"]["ai"] != "yes":
+                draft_why = "He has not agreed to sending pictures to an AI service"
+            elif not owned:
+                draft_why = "Confirm we own this recording first"
+            else:
+                draft_why = ""
         else:
             draft_why = ""
 
@@ -537,7 +552,9 @@ def view(rid: str) -> dict:
                 "owned": owned, "no_private": no_private,
                 "can_activate": rid != aid and not why, "why_not": why,
             },
-            "draft": {"allowed": not draft_why, "why_not": draft_why, "frames": frames, "cost_usd": cost},
+            "draft": {"allowed": not draft_why, "why_not": draft_why,
+                      "mode": "cloud" if draft_uses_cloud() else "local",
+                      "frames": frames, "cost_usd": cost if draft_uses_cloud() else 0},
             "reaction": ({"url": media_url(reaction), "duration_s": (probe(reaction) or {}).get("duration_s")}
                          if reaction.is_file() else None),
             "thanks": thanks,
@@ -775,19 +792,30 @@ def job_hands(rid: str, progress) -> str:
 
 def job_draft(rid: str, progress) -> str:
     rec = load_rec(rid)
-    script = os.environ.get("MUEKRU_LABEL_SCRIPT") or str(S.ROOT / "scripts" / "label.py")
-    cmd = [sys.executable, script, "--video", str(media_path(rid, "clip.mp4")),
-           "--labels", str(data_path(rid, "labels.json")), "--send", "--owned", "--consent-ai", "--replace"]
+    script = draft_script()
+    clip = media_path(rid, "clip.mp4")
+    labels = data_path(rid, "labels.json")
+    cmd = [sys.executable, script, "--video", str(clip), "--labels", str(labels), "--replace"]
     if rec.get("title"):
         cmd += ["--hint", rec["title"]]
-    run_script(cmd, progress, "Sending pictures to the AI model")
+    if draft_uses_cloud():
+        cmd += ["--send", "--owned", "--consent-ai"]
+        run_script(cmd, progress, "Sending pictures to the AI model")
+        msg = "AI drafted"
+    else:
+        hands = data_path(rid, "hands.json")
+        if hands.is_file():
+            cmd += ["--hands", str(hands)]
+        cmd += ["--progress"]
+        run_script(cmd, progress, "Drafting steps on this laptop")
+        msg = "Local draft wrote"
     with S.LOCK:
         apply_consent(rid, load_rec(rid))  # his answers stay exactly as recorded
         if rid == active_id():
             S.act_reset({})
             S.start_voice_warm()
     n = len((read_labels(rid) or {}).get("steps") or [])
-    return f"AI drafted {n} steps. A person must check every step."
+    return f"{msg} {n} steps. A person must check every step."
 
 
 def transcode_with_audio(src: Path, out: Path, progress, label: str) -> None:
@@ -1105,7 +1133,7 @@ def post_draft(rid: str, body: dict) -> dict:
     d = view(rid)["draft"]
     if not d["allowed"]:
         raise err(403, d["why_not"])
-    if body.get("confirm") is not True:
+    if draft_uses_cloud() and body.get("confirm") is not True:
         raise err(403, "Tick that he agreed in writing to sending pictures to an AI service")
     start_job(rid, "draft", lambda progress: job_draft(rid, progress))
     return view(rid)

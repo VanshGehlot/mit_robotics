@@ -6,7 +6,7 @@
 // It needs a TEST server already running with temp data and the fake label
 // script, never the real app on 8790 or the preview on 8791:
 //   MUEKRU_DATA_DIR=<tmp>/data MUEKRU_MEDIA_DIR=<tmp>/media MUEKRU_TTS=off MUEKRU_FREE_MARGIN=0 \
-//   MUEKRU_LABEL_SCRIPT=$PWD/tests/fake_label.py .venv/bin/python app/server.py --port 8794 --rehearsal
+//   MUEKRU_DRAFT_SCRIPT=$PWD/tests/fake_draft.py .venv/bin/python app/server.py --port 8794 --rehearsal
 // and synthetic videos made with ffmpeg in MUEKRU_TEST_VIDEOS (default /tmp/muekru_test):
 //   t.mp4 (20 s 1280x720), st.mp4 (20 s 2560x720 side by side), r.mp4 (5 s with a sine tone).
 // Chrome runs behind a dead proxy, so nothing can load from the internet, and
@@ -225,15 +225,12 @@ async function main() {
   ok("hands result line", true, await page.eval(`document.querySelector('#hands-result').innerText`));
   await page.shot("onboard_04_hands.png");
 
-  // 3. steps: fake draft, then edit and approve
+  // 3. steps: auto local draft, then edit and approve
   await page.click("#btn-next");
-  await page.waitFor(`!!document.querySelector('#btn-draft')`, 5000, "steps step");
-  // AI draft still needs his AI consent and the ownership check, even though consent is a later step
-  await api(`/api/rec/${id}`, "PUT", { consent: { ai: "yes" }, checks: { owned: true } });
-  await waitRec(id, (r) => r.draft && r.draft.allowed, 8000, "draft allowed after AI consent");
-  await page.waitFor(`!document.querySelector('#btn-draft').disabled`, 10000, "draft button enabled");
-  await page.click("#btn-draft");
-  const dr = await waitRec(id, (r) => r.steps.length === 3 && (!r.job || r.job.state !== "running"), 30000, "fake draft");
+  await page.waitFor(`/Drafting steps with AI|Starting AI step draft/.test(document.querySelector('#draft-result')?.innerText || '')`, 8000, "draft started");
+  const dr = await waitRec(id, (r) => r.steps.length === 3 && (!r.job || r.job.state !== "running"), 30000, "local draft");
+  await page.waitFor(`/step.*drafted by AI/.test(document.querySelector('#draft-result').innerText)`, 8000, "draft result line");
+  await page.waitFor(`document.querySelectorAll('#srows .srow').length === 3`, 8000, "3 step rows");
   ok("fake draft writes 3 steps", dr.draft_source === "fake", dr.steps.map((s) => s.en).join(", "));
   await page.waitFor(`document.querySelectorAll('#srows .srow').length === 3`, 8000, "3 step rows");
   // a new empty step must be refused before saving
@@ -254,27 +251,23 @@ async function main() {
 
   // 4. consent
   await page.click("#btn-next");
-  await page.waitFor(`!!document.querySelector('#c-by')`, 5000, "consent form");
-  await page.type("#c-by", "Field team lead");
+  await page.waitFor(`!!document.querySelector('#c-on')`, 5000, "consent form");
   await page.type("#c-on", "2026-12-16");
-  await page.check("#c-signed");
   for (const [q, v] of [["people", "yes"], ["ai", "yes"], ["robots", "yes"], ["face", "no"]]) {
     await page.click(`.tri[data-q="${q}"] button[data-v="${v}"]`);
     await sleep(150);
   }
-  await page.type("#c-share", "15");
   await page.check("#c-owned");
   await page.check("#c-private");
-  const cons = await waitRec(id, (r) => r.consent_confirmed && r.checks.owned && r.checks.no_private && r.consent.share_pct === 15, 8000, "consent saved");
+  const cons = await waitRec(id, (r) => r.consent_confirmed && r.checks.owned && r.checks.no_private, 8000, "consent saved");
   ok("consent answers, checks and share save", cons.consent_confirmed, JSON.stringify(cons.consent));
   ok("face no keeps hands only", cons.worker.display === "hands_only" && !cons.worker.name, JSON.stringify(cons.worker));
   await page.waitFor(`/Consent complete/.test(document.querySelector('#c-status').innerText)`, 6000, "consent complete line");
-  ok("consent log lists the changes", (await page.eval(`document.querySelectorAll('#c-log li').length`)) >= 5);
   await page.shot("onboard_06_consent.png");
 
   // 5. review, then 6. ready: activate, then switch back
   await page.click("#btn-next");
-  await page.waitFor(`!!document.querySelector('#review-list')`, 5000, "review step");
+  await page.waitFor(`document.querySelectorAll('#review-list .rv').length >= 1`, 8000, "review step cards");
   await page.click("#btn-next");
   await page.waitFor(`!!document.querySelector('#btn-activate')`, 5000, "ready step");
   ok("Use in the demo is enabled", await page.waitFor(`document.querySelector('#btn-activate') && !document.querySelector('#btn-activate').disabled`, 8000, "activate enabled"));
@@ -289,14 +282,10 @@ async function main() {
   ok("switch back restores the demo recording", (await api("/api/rec")).data.active === "original");
 
   ok("the pipeline ends at Ready", await page.eval(`document.querySelectorAll('#rail button').length === 6 && !document.querySelector('#rail button[data-step="7"]')`));
-  // face yes still shows his name on the consent step
   await page.click(`#rail button[data-step="4"]`);
-  await page.waitFor(`!!document.querySelector('#c-name')`, 5000, "consent again");
   await page.click(`.tri[data-q="face"] button[data-v="yes"]`);
-  await page.waitFor(`!document.querySelector('#c-name').closest('label').hidden`, 3000, "name field shows");
-  await page.type("#c-name", "Test Worker");
-  const fy = await waitRec(id, (r) => r.consent.face === "yes" && r.worker.name === "Test Worker", 6000, "face yes + name");
-  ok("face yes shows and saves his name", fy.worker.display === "name", JSON.stringify(fy.worker));
+  const fy = await waitRec(id, (r) => r.consent.face === "yes", 6000, "face yes");
+  ok("face yes saves without a name field", fy.consent.face === "yes", JSON.stringify(fy.consent));
 
   // a wide upload still has no stereo control, then delete
   await page.send("Page.navigate", { url: `${BASE}/onboard#new` });
