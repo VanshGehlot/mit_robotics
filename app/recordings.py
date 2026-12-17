@@ -42,13 +42,14 @@ CONSENT_KEYS = ("people", "ai", "robots", "face")
 ANSWERS = ("yes", "no", "unasked")
 CONSENT_NAMES = {"people": "Teach people", "ai": "AI drafting", "robots": "Robot labs", "face": "Name and face"}
 ANSWER_NAMES = {"yes": "yes", "no": "no", "unasked": "not asked"}
-JOB_NAMES = {"preview": "the preview", "clip": "the cut", "hands": "hand tracking",
+JOB_NAMES = {"preview": "the preview", "clip": "the cut", "hands": "hand tracking", "track2d": "the hand overlay",
              "draft": "the AI draft", "reaction": "his reaction video", "thanks": "the thank you clip"}
 
 # The active recording's own files. Switching moves exactly these.
 DATA_FILES = ("labels.json", "labels.ai.json", "hands.json", "hands_right.json", "hands3d.json",
               "robot.json", "saved_run.json", "learners.json", "learner_tests.json")
-MEDIA_FILES = ("clip.mp4", "poster.jpg", "reaction.mp4", "hands_cutout.mp4", "hands_cutout.json")
+MEDIA_FILES = ("clip.mp4", "poster.jpg", "reaction.mp4", "hands_cutout.mp4", "hands_cutout.json",
+               "track2d.mp4", "track2d.json")
 MEDIA_DIRS = ("source", "voice")
 
 CLIP_MIN_S, CLIP_MAX_S = 5.0, 120.0
@@ -248,6 +249,53 @@ def hands_summary(path: Path) -> dict:
         per_second.append(int(round(100 * hits[i] / n)) if n > 0 else 0)
     return {"fps": fps, "frames_total": total, "frames_with_hands": with_hands,
             "per_second": per_second, "left": left, "right": right}
+
+
+def hands_preview(path: Path) -> dict:
+    """Landmarks for the trainer onboarding overlay on the clip. Not for learners."""
+    try:
+        d = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"fps": 30, "width": 0, "height": 0, "frames": []}
+    out_frames = []
+    for f in d.get("frames") or []:
+        if not isinstance(f, dict):
+            continue
+        hs = []
+        for hd in f.get("hands") or []:
+            if not isinstance(hd, dict):
+                continue
+            pts = hd.get("points")
+            side = hd.get("side")
+            if side in ("left", "right") and isinstance(pts, list) and len(pts) >= 21:
+                hs.append({"side": side, "points": pts[:21]})
+        if hs:
+            out_frames.append({"frame": int(f.get("frame", 0)), "hands": hs})
+    return {
+        "fps": float(d.get("fps") or 30),
+        "width": int(d.get("width") or 0),
+        "height": int(d.get("height") or 0),
+        "frames": out_frames,
+    }
+
+
+def job_track2d(rid: str, progress) -> str:
+    clip = media_path(rid, "clip.mp4")
+    hands = data_path(rid, "hands.json")
+    if not clip.is_file():
+        raise JobError("Cut the clip first")
+    if not hands.is_file():
+        raise JobError("Run hand tracking first")
+    st = hand_stats(hands)
+    if not st or st["frames_with_hands"] < 1:
+        raise JobError("No hands were found to draw")
+    script = os.environ.get("MUEKRU_TRACK2D_SCRIPT") or str(S.ROOT / "scripts" / "track2d.py")
+    if script == "off":
+        raise JobError("The trainer overlay script is turned off")
+    run_script([sys.executable, script, "--video", str(clip), "--hands", str(hands),
+                "--out", str(media_path(rid, "track2d.mp4")), "--progress"],
+               progress, "Drawing 2D hand positions on the video")
+    return "Hand positions drawn on the clip for the trainer"
 
 
 def active_consent():
@@ -456,6 +504,7 @@ def view(rid: str) -> dict:
             thanks.sort(key=lambda t: t["n"])
 
         hands = hand_stats(data_path(rid, "hands.json", aid))
+        track2d = media_path(rid, "track2d.mp4", aid)
         return {
             "id": rid,
             "is_original": rid == ORIGINAL,
@@ -467,6 +516,7 @@ def view(rid: str) -> dict:
             "source_url": source_url,
             "trim": rec.get("trim"),
             "clip_url": media_url(clip),
+            "track2d_url": media_url(track2d) if track2d.is_file() else None,
             "poster_url": media_url(media_path(rid, "poster.jpg", aid)),
             "clip_duration_s": duration,
             "worker": rec["worker"],
@@ -711,6 +761,15 @@ def job_hands(rid: str, progress) -> str:
             msg += ". Hand video for the learner's table made"
         except JobError as e:
             msg += f". The hand video for the table view was not made ({e})"
+    track = os.environ.get("MUEKRU_TRACK2D_SCRIPT") or str(S.ROOT / "scripts" / "track2d.py")
+    if track != "off" and st["frames_with_hands"] > 0:
+        try:
+            run_script([sys.executable, track, "--video", str(clip), "--hands", str(out),
+                        "--out", str(media_path(rid, "track2d.mp4")), "--progress"],
+                       progress, "Drawing 2D hand positions on the video")
+            msg += ". Hand positions drawn on the clip for the trainer"
+        except JobError as e:
+            msg += f". The trainer hand overlay was not made ({e})"
     return msg
 
 
@@ -1027,6 +1086,14 @@ def post_clip(rid: str, body: dict) -> dict:
     return view(rid)
 
 
+def post_track2d(rid: str, _body: dict) -> dict:
+    out = media_path(rid, "track2d.mp4")
+    if out.is_file():
+        return view(rid)
+    start_job(rid, "track2d", lambda progress: job_track2d(rid, progress))
+    return view(rid)
+
+
 def post_hands(rid: str, _body: dict) -> dict:
     if not media_path(rid, "clip.mp4").is_file():
         raise err(409, "Cut the clip first")
@@ -1118,7 +1185,7 @@ def post_thanks_delete(rid: str, body: dict) -> dict:
 
 
 POST_ACTIONS = {
-    "clip": post_clip, "hands": post_hands, "draft": post_draft, "activate": post_activate,
+    "clip": post_clip, "hands": post_hands, "track2d": post_track2d, "draft": post_draft, "activate": post_activate,
     "delete": post_delete, "reaction/delete": post_reaction_delete, "thanks/delete": post_thanks_delete,
 }
 
@@ -1136,6 +1203,9 @@ def route(handler, method: str, path: str, query: dict):
             # a summary only; hand coordinates are robot data, behind the robot gate
             p = data_path(rid, "hands.json")
             return hands_summary(p) if p.is_file() else hands_summary(Path("/nonexistent"))
+        if parts[1:] == ["hands", "preview"]:
+            p = data_path(rid, "hands.json")
+            return hands_preview(p) if p.is_file() else hands_preview(Path("/nonexistent"))
     elif method == "POST":
         if parts == ["upload"]:
             return upload_new(handler, query)

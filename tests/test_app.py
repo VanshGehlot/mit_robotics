@@ -1769,9 +1769,19 @@ class RecordingTests(unittest.TestCase):
         self.assertEqual(set(d), {"fps", "frames_total", "frames_with_hands", "per_second", "left", "right"})
         self.assertEqual(coordinate_arrays(d), [])
         self.assertEqual(len(d["per_second"]), 6)
+        st, raw, _ = srv.get(f"/api/rec/{rid}/hands/preview")
+        self.assertEqual(st, 200)
+        prev = json.loads(raw)
+        self.assertIn("frames", prev)
+        if rec["hands"]["frames_with_hands"] > 0:
+            self.assertTrue(coordinate_arrays(prev), "trainer preview should carry landmarks")
         # the job also made his hand video for the learner's table, pixels only
         self.assertTrue((srv.media / "recordings" / rid / "hands_cutout.mp4").is_file(), rec["job"])
         self.assertTrue((srv.media / "recordings" / rid / "hands_cutout.json").is_file())
+        if rec["hands"]["frames_with_hands"] > 0:
+            self.assertTrue((srv.media / "recordings" / rid / "track2d.mp4").is_file(), rec["job"])
+            st, rec2, _ = srv.get(f"/api/rec/{rid}")
+            self.assertTrue(rec2.get("track2d_url"))
 
     def test_rec_draft_rules_and_failure(self):
         srv = self.start(env={"FAKE_LABEL_FAIL": "1"})

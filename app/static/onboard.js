@@ -96,6 +96,8 @@
     uploading: null,    // {name, p, loaded, total} while a new video uploads
     uploadErr: "",
     stepsFor: null, stepsDraft: [], stepsBase: "[]", stepsDirty: false,
+    stepsFlush: null,       // saves pending step edits when leaving the editor
+    handsPreviewKey: null, handsPreviewIdx: null,
     draftTitle: "",     // title typed before a video exists, saved with the upload
     readyMsg: null,     // {id, text} shown once on the Ready step
     trainerId: "",      // set when a trainer opened this page to create a session
@@ -198,7 +200,7 @@
 
   // ---------------------------------------------------------------- shared bits
   const JOB_LABEL = {
-    preview: "Making a preview", clip: "Preparing the video", hands: "Finding his hands",
+    preview: "Making a preview", clip: "Preparing the video", hands: "Finding trainer hands",
     draft: "Drafting the steps with AI",
   };
   const JOB_FAIL = {
@@ -377,6 +379,94 @@
   // ---------------------------------------------------------------- hand coverage
   // Where his hands were found, second by second. The server sends only a
   // summary here (share of frames with a hand per second), never coordinates.
+  const HAND_EDGES = [
+    [0, 1], [1, 2], [2, 3], [3, 4],
+    [0, 5], [5, 6], [6, 7], [7, 8],
+    [5, 9], [9, 10], [10, 11], [11, 12],
+    [9, 13], [13, 14], [14, 15], [15, 16],
+    [13, 17], [17, 18], [18, 19], [19, 20],
+    [0, 17],
+  ];
+  const HAND_COLOURS = { left: "#c98a12", right: "#3f8f7c" };
+
+  function indexHandsPreview(d) {
+    const byFrame = new Map();
+    for (const f of (d && d.frames) || []) {
+      if (f && typeof f.frame === "number" && f.hands) byFrame.set(f.frame, f.hands);
+    }
+    return { fps: (d && d.fps) || 30, byFrame };
+  }
+
+  function handsAtTime(idx, t) {
+    if (!idx) return null;
+    const frame = Math.round(t * idx.fps);
+    if (idx.byFrame.has(frame)) return idx.byFrame.get(frame);
+    for (let b = 1; b <= 1; b++) {
+      if (idx.byFrame.has(frame - b)) return idx.byFrame.get(frame - b);
+      if (idx.byFrame.has(frame + b)) return idx.byFrame.get(frame + b);
+    }
+    return null;
+  }
+
+  function drawHandOnCanvas(g, h, W, H) {
+    const pts = (h.points || []).map(([x, y]) => [x * W, y * H]);
+    if (pts.length < 21) return;
+    const colour = HAND_COLOURS[h.side] || "#ffffff";
+    const k = W / 730;
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    for (const pass of [0, 1]) {
+      g.strokeStyle = pass === 0 ? "rgba(0, 0, 0, 0.55)" : colour;
+      g.lineWidth = (pass === 0 ? 6 : 3) * k;
+      g.beginPath();
+      for (const [a, b] of HAND_EDGES) {
+        g.moveTo(pts[a][0], pts[a][1]);
+        g.lineTo(pts[b][0], pts[b][1]);
+      }
+      g.stroke();
+    }
+    for (const [x, y] of pts) {
+      g.beginPath();
+      g.arc(x, y, 4 * k, 0, Math.PI * 2);
+      g.fillStyle = colour;
+      g.fill();
+      g.lineWidth = 1.5 * k;
+      g.strokeStyle = "rgba(0, 0, 0, 0.6)";
+      g.stroke();
+    }
+  }
+
+  function drawHandsOverlay(canvas, video, idx) {
+    if (!canvas || !video || !idx) return;
+    const W = canvas.clientWidth;
+    const H = canvas.clientHeight;
+    if (!W || !H) return;
+    const dpr = window.devicePixelRatio || 1;
+    const pw = Math.round(W * dpr);
+    const ph = Math.round(H * dpr);
+    if (canvas.width !== pw || canvas.height !== ph) {
+      canvas.width = pw;
+      canvas.height = ph;
+    }
+    const g = canvas.getContext("2d");
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, W, H);
+    const hs = handsAtTime(idx, video.currentTime);
+    if (!hs) return;
+    for (const h of hs) drawHandOnCanvas(g, h, W, H);
+  }
+
+  async function loadHandsPreview(rec) {
+    if (!rec || !(rec.ready && rec.ready.hands)) return null;
+    const key = `${rec.id}|${rec.hands.frames_with_hands}:${rec.hands.frames_total}`;
+    if (S.handsPreviewKey === key && S.handsPreviewIdx) return S.handsPreviewIdx;
+    const d = await api("GET", `/api/rec/${encodeURIComponent(rec.id)}/hands/preview`);
+    const idx = indexHandsPreview(d);
+    S.handsPreviewKey = key;
+    S.handsPreviewIdx = idx;
+    return idx;
+  }
+
   function drawCoverage(cv, data, video) {
     const W = cv.clientWidth, H = cv.clientHeight, dpr = window.devicePixelRatio || 1;
     if (!W || !H) return;
@@ -403,10 +493,11 @@
   // ---------------------------------------------------------------- steps of the flow
   const STEPS = [
     { n: 1, name: "Video", done: (r) => !!(r.ready && r.ready.clip) && !!(r.title || "").trim() },
-    { n: 2, name: "Consent", done: (r) => !!(r.consent_confirmed && r.checks && r.checks.owned && r.checks.no_private) },
-    { n: 3, name: "Hands", done: (r) => !!(r.ready && r.ready.hands) },
-    { n: 4, name: "Steps", done: (r) => !!(r.ready && r.ready.steps && r.ready.steps_total > 0 && r.ready.approved === r.ready.steps_total) },
-    { n: 5, name: "Ready", done: (r) => !!r.active },
+    { n: 2, name: "Hands", done: (r) => !!(r.ready && r.ready.hands) },
+    { n: 3, name: "Steps", done: (r) => !!(r.ready && r.ready.steps && r.ready.steps_total > 0 && r.ready.approved === r.ready.steps_total) },
+    { n: 4, name: "Consent", done: (r) => !!(r.consent_confirmed && r.checks && r.checks.owned && r.checks.no_private) },
+    { n: 5, name: "Review", done: (r) => !!((r.ready || {}).can_activate || r.active) },
+    { n: 6, name: "Ready", done: (r) => !!r.active },
   ];
   function firstNeeded(r) {
     const last = STEPS.length;
@@ -464,19 +555,21 @@
     }
   }
 
-  const JOB_STEP = { preview: 1, clip: 1, hands: 3, draft: 4 };
+  const JOB_STEP = { preview: 1, clip: 1, hands: 2, track2d: 2, draft: 3 };
+  const track2dAsked = new Set();
   function railSub(st, r, done) {
     const last = STEPS.length;
     if (!r) return st.n === 1 ? "Start here" : "";
     const j = r.job;
     if (j && j.state === "running" && JOB_STEP[j.kind] === st.n) return j.progress != null ? `Working ${pct(j.progress)}` : "Working";
     if (j && j.state === "failed" && JOB_STEP[j.kind] === st.n) return "Failed, see below";
-    if (done) return st.n === last ? "In the demo" : "Done";
+    if (done) return st.n === last && r.active ? "In the demo" : "Done";
     const rd = r.ready || {};
     if (st.n === 1 && !(r.title || "").trim()) return "Name the job";
-    if (st.n === 2 && r.consent_confirmed) return "Two checks left";
-    if (st.n === 4 && rd.steps_total) return `${rd.approved || 0} of ${rd.steps_total} approved`;
-    if (st.n === last) return rd.can_activate ? "Ready to use" : "Not yet";
+    if (st.n === 3 && rd.steps_total) return `${rd.approved || 0} of ${rd.steps_total} approved`;
+    if (st.n === 4 && r.consent_confirmed) return "Two checks left";
+    if (st.n === 5) return rd.can_activate ? "All set" : "Not yet";
+    if (st.n === last) return r.active ? "In the demo" : (rd.can_activate ? "Put in the demo" : "Not yet");
     return "To do";
   }
 
@@ -522,9 +615,10 @@
   function howItWorks() {
     const items = [
       ["Video", "Upload his first-person video and name the job."],
-      ["Consent", "Record his four answers, from a signed form in his language."],
       ["Hands", "Find his hands in every frame, on this laptop."],
       ["Steps", "Write the lesson, or let AI draft it if he said yes. A person approves every step."],
+      ["Consent", "Record his four answers, from a signed form in his language."],
+      ["Review", "Look over the video, steps, and his answers."],
       ["Ready", "Put it in the demo."],
     ];
     return [
@@ -671,8 +765,10 @@
       releaseMedia(card);
       card.textContent = "";
       current = { shape, inst: view(card, rec) || {} };
-      const who = !rec ? "New recording" : rec.is_original ? "Demo recording" : (rec.title || "Untitled");
-      card.prepend(h("div", { class: "eyebrow" }, h("b", { text: `Step ${n} of ${STEPS.length}` }), h("span", { text: who })));
+      const who = !rec ? "New recording" : rec.is_original ? "Demo recording" : (rec.title || "").trim();
+      const eyebrow = [h("b", { text: `Step ${n} of ${STEPS.length}` })];
+      if (who) eyebrow.push(h("span", { text: who }));
+      card.prepend(h("div", { class: "eyebrow" }, ...eyebrow));
     }
     if (current.inst.update) current.inst.update(rec);
     renderNav();
@@ -689,10 +785,7 @@
   }
 
   function select(id, step) {
-    if (id !== S.selId && S.stepsDirty) {
-      navNote("Save or discard your step changes first, on step 4.");
-      return;
-    }
+    if (id !== S.selId && S.stepsFlush) S.stepsFlush();
     blurActive();
     S.selId = id;
     S.rec = id === null ? null : find(id);
@@ -809,6 +902,7 @@
   }
 
   const clipAsked = new Set();
+  const handsAsked = new Set();
   function clipFits(rec) {
     const dur = rec && rec.upload && Number(rec.upload.duration_s);
     const lim = (S.list && S.list.limits) || {};
@@ -840,7 +934,7 @@
   }
   viewVideo.shape = (rec) => (rec ? `${!!rec.upload}|${rec.source_url}|${rec.clip_url}|${rec.is_original}` : "new");
 
-  // ---------------------------------------------------------------- 2 consent
+  // ---------------------------------------------------------------- 4 consent
   const QUESTIONS = [
     ["people", "Use his video to teach people"],
     ["ai", "Send pictures from it to an AI service to draft the steps"],
@@ -954,17 +1048,26 @@
     };
   }
 
-  // ---------------------------------------------------------------- 3 hands
+  function startHands(r, err) {
+    if (!r || !r.clip_url) return;
+    if (r.ready && r.ready.hands) return;
+    const j = r.job;
+    if (j && j.state === "running" && j.kind === "hands") return;
+    if (j && j.kind === "hands" && j.state === "failed") handsAsked.delete(r.id);
+    if (handsAsked.has(r.id)) return;
+    handsAsked.add(r.id);
+    api("POST", `/api/rec/${encodeURIComponent(r.id)}/hands`, {})
+      .then(mergeRec)
+      .catch((e) => { handsAsked.delete(r.id); if (err) err.textContent = e.message; });
+  }
+
+  // ---------------------------------------------------------------- 2 hands
   function viewHands(card, rec) {
-    card.append(h("h2", { text: "Hands" }),
-      h("p", { class: "lede", text: "MueKru finds his two hands in every frame, so the lesson and the robot side can follow them." }));
-    const btn = h("button", { class: "btn", type: "button", id: "btn-hands" }, rec.hands ? "Find his hands again" : "Find his hands");
+    card.append(h("h2", { text: "Hands detection" }));
     const prog = progress();
     const err = h("p", { class: "err", id: "hands-err" });
     const result = h("p", { class: "result", id: "hands-result" });
-    const meta = h("p", { class: "meta" });
-    card.append(h("div", { class: "row" }, btn, h("span", { class: "hint", text: "Runs on this laptop. No internet." })),
-      prog.wrap, err, result, meta);
+    card.append(prog.wrap, err, result);
     let pl = null;
     const covCanvas = h("canvas", { class: "cover-c", id: "hands-coverage" });
     const covWrap = h("div", { class: "cover" }, covCanvas,
@@ -972,18 +1075,16 @@
         h("span", {}, h("i", { style: "background: #3f8f7c" }), "Hands found"),
         h("span", {}, h("i", { style: "background: #c98a12" }), "Some frames"),
         h("span", {}, h("i", { style: "background: #d9dcd6" }), "Not found"),
-        h("span", { class: "cover-note", text: "One bar per second. Only a summary comes to this page, no hand positions." })));
+        h("span", { class: "cover-note", text: "One bar per second of the clip." })));
     if (rec.clip_url) {
-      pl = player(rec.clip_url, {});
+      pl = player(rec.clip_url, { speed: false, fullscreen: false, overlay: true });
       card.append(h("div", { class: "section" }, pl.wrap, covWrap));
     }
-    btn.addEventListener("click", async () => {
-      err.textContent = "";
-      btn.disabled = true;
-      try { mergeRec(await api("POST", `/api/rec/${encodeURIComponent(rec.id)}/hands`, {})); } catch (e) { err.textContent = e.message; renderStep(); }
-    });
+    startHands(rec, err);
     let data = null;
     let dataKey = "";
+    let handsIdx = null;
+    let previewKey = "";
     let raf = 0;
     async function loadHands(r) {
       const key = `${r.id}|${r.hands ? `${r.hands.frames_with_hands}:${r.hands.frames_total}` : "none"}|${r.job && r.job.kind === "hands" ? r.job.finished : ""}`;
@@ -997,69 +1098,80 @@
         data = null;
       }
     }
+    async function loadPreview(r) {
+      const key = `${r.id}|${r.hands ? `${r.hands.frames_with_hands}:${r.hands.frames_total}` : "none"}`;
+      if (key === previewKey) return;
+      previewKey = key;
+      if (!(r.ready && r.ready.hands)) { handsIdx = null; return; }
+      try {
+        handsIdx = await loadHandsPreview(r);
+      } catch (e) {
+        handsIdx = null;
+        if (err) err.textContent = e.message;
+      }
+    }
+    function startTrack2d(r) {
+      if (!r || !(r.ready && r.ready.hands) || r.track2d_url || track2dAsked.has(r.id)) return;
+      const j = r.job;
+      if (j && j.state === "running" && (j.kind === "track2d" || j.kind === "hands")) return;
+      track2dAsked.add(r.id);
+      api("POST", `/api/rec/${encodeURIComponent(r.id)}/track2d`, {})
+        .then(mergeRec)
+        .catch(() => track2dAsked.delete(r.id));
+    }
     function loop() {
       raf = requestAnimationFrame(loop);
       drawCoverage(covCanvas, data, pl && pl.video);
+      if (pl && pl.canvas) drawHandsOverlay(pl.canvas, pl.video, handsIdx);
     }
     raf = requestAnimationFrame(loop);
     return {
       update(r) {
-        const running = !!(r.job && r.job.state === "running");
-        btn.disabled = !r.clip_url || running;
-        btn.textContent = r.hands ? "Find his hands again" : "Find his hands";
-        showJob(prog, err, r, ["hands"]);
-        if (r.hands && r.hands.frames_total) {
-          result.textContent = `Hands found in ${pct(r.hands.frames_with_hands / r.hands.frames_total)} of frames, both hands in ${pct(r.hands.both / r.hands.frames_total)}.`;
+        startHands(r, err);
+        showJob(prog, err, r, ["hands", "track2d"]);
+        if (r.ready && r.ready.hands) {
+          result.textContent = "Hands found";
+        } else if (r.job && (r.job.kind === "hands" || r.job.kind === "track2d") && r.job.state === "running") {
+          result.textContent = "Finding trainer hands on this laptop.";
+        } else if (!r.clip_url) {
+          result.textContent = "The video is not ready yet.";
         } else {
-          result.textContent = r.clip_url ? "Not run yet." : "";
+          result.textContent = "";
         }
-        meta.textContent = !r.clip_url ? "The video is not ready yet."
-          : r.has_3d ? "3D hand joints from the stereo cameras are ready too."
-            : "2D hands only. 3D hands need the stereo cameras and their calibration.";
+        loadPreview(r);
+        startTrack2d(r);
         loadHands(r);
       },
-      leave() { cancelAnimationFrame(raf); },
+      leave() {
+        cancelAnimationFrame(raf);
+        if (!(rec.ready && rec.ready.hands)) handsAsked.delete(rec.id);
+      },
     };
   }
-  viewHands.shape = (rec) => (rec ? String(rec.clip_url) : "");
+  viewHands.shape = (rec) => (rec ? `${rec.clip_url}|${rec.track2d_url || ""}|${!!(rec.ready && rec.ready.hands)}` : "");
 
-  // ---------------------------------------------------------------- 4 steps
+  // ---------------------------------------------------------------- 3 steps
   function viewSteps(card, rec) {
-    card.append(h("h2", { text: "Steps" }),
-      h("p", { class: "lede", text: "4 to 6 short steps a beginner can copy. AI can draft them, and a person checks and approves every step." }));
+    card.append(h("h2", { text: "Steps" }));
 
-    // a) draft with AI
-    const dtext = h("p", {});
-    const dwhy = h("p", { class: "why", id: "draft-why" });
-    const agree = h("input", { type: "checkbox", id: "draft-agree" });
-    const agreeRow = h("label", { class: "check" }, agree, h("span", { text: "He agreed in writing to sending pictures to an AI service" }));
-    const dbtn = h("button", { class: "btn", type: "button", disabled: true, id: "btn-draft" }, "Send and draft steps");
+    const dbtn = h("button", { class: "btn", type: "button", disabled: true, id: "btn-draft" }, "Draft steps with AI");
     const dprog = progress();
     const derr = h("p", { class: "err", id: "draft-err" });
     const dmsg = h("p", { class: "ok-msg", id: "draft-msg" });
-    card.append(h("div", { class: "section" }, h("div", { class: "box" },
-      h("h3", { text: "Draft with AI" }), dtext, dwhy, agreeRow,
-      h("div", { class: "row" }, dbtn, h("span", { class: "hint", text: "This replaces the steps below. Needs the internet." })),
-      dprog.wrap, derr, dmsg)));
+    card.append(h("div", { class: "section" },
+      h("div", { class: "row" }, dbtn, h("span", { class: "hint", text: "Online running - internet connexion needed" })),
+      dprog.wrap, derr, dmsg));
     function refreshDraft(r) {
       const d = r.draft || {};
       const running = !!(r.job && r.job.state === "running");
-      dtext.textContent = r.clip_url
-        ? `Sends ${d.frames || 0} pictures from this clip, 2 a second, to an outside AI service. It sends back 4 to 6 steps in English and Thai. About $${(d.cost_usd || 0).toFixed(2)}.`
-        : "The video is not ready yet.";
-      dwhy.hidden = !!d.allowed;
-      dwhy.textContent = d.allowed ? "" : (d.why_not ? `Not allowed yet: ${d.why_not}` : "Not allowed yet.");
-      agreeRow.hidden = !d.allowed;
-      dbtn.disabled = !d.allowed || !agree.checked || running;
+      dbtn.disabled = !d.allowed || running;
     }
-    agree.addEventListener("change", () => refreshDraft(S.rec));
     dbtn.addEventListener("click", async () => {
       derr.textContent = "";
       dmsg.textContent = "";
       dbtn.disabled = true;
       try {
         mergeRec(await api("POST", `/api/rec/${encodeURIComponent(rec.id)}/draft`, { confirm: true }));
-        agree.checked = false;
       } catch (e) {
         derr.textContent = e.message;
       } finally {
@@ -1072,15 +1184,12 @@
     const ebox = h("div", { class: "box" }, h("h3", {}, "Write steps yourself", countLine));
     let pl = null;
     const tl = h("div", { class: "timeline" });
-    if (rec.clip_url) { pl = player(rec.clip_url); ebox.append(pl.wrap, tl); }
+    if (rec.clip_url) { pl = player(rec.clip_url, { speed: false, fullscreen: false, overlay: true }); ebox.append(pl.wrap, tl); }
     const rows = h("div", { class: "srows", id: "srows" });
     const addBtn = h("button", { class: "btn ghost", type: "button", id: "btn-add-step" }, "Add step");
-    const saveBtn = h("button", { class: "btn", type: "button", id: "btn-save-steps" }, "Save steps");
-    const discardBtn = h("button", { class: "btn ghost", type: "button" }, "Discard changes");
-    const dirtyEl = h("span", { class: "dirty" });
     const ssaved = h("span", { class: "saved" });
     const serr = h("p", { class: "err", id: "steps-err" });
-    ebox.append(rows, h("div", { class: "editor-foot" }, addBtn, saveBtn, discardBtn, dirtyEl, ssaved), serr);
+    ebox.append(rows, h("div", { class: "editor-foot" }, addBtn, ssaved), serr);
     card.append(h("div", { class: "section" }, ebox));
     if (!rec.clip_url) { addBtn.disabled = true; }
     const dur = rec.clip_duration_s || 0;
@@ -1093,16 +1202,51 @@
     }
     let playUntil = null;
     let head = null;
+    let saveTimer = 0;
+    let saving = false;
+    let stepsHandsIdx = null;
+    const paintHands = () => {
+      if (pl && pl.canvas) drawHandsOverlay(pl.canvas, pl.video, stepsHandsIdx);
+    };
 
+    async function saveStepsNow() {
+      if (saving) return;
+      const body = JSON.stringify(S.stepsDraft);
+      if (body === S.stepsBase) {
+        S.stepsDirty = false;
+        return;
+      }
+      for (const [i, s] of S.stepsDraft.entries()) {
+        if (!(s.en || "").trim()) { serr.textContent = `Step ${i + 1}: write the instruction in English.`; return; }
+        if (!(s.start < s.end)) { serr.textContent = `Step ${i + 1}: the start must be before the end.`; return; }
+      }
+      saving = true;
+      serr.textContent = "";
+      try {
+        const r = await api("PUT", `/api/rec/${encodeURIComponent(rec.id)}/steps`, { steps: S.stepsDraft });
+        S.stepsBase = JSON.stringify(r.steps || []);
+        S.stepsDirty = JSON.stringify(S.stepsDraft) !== S.stepsBase;
+        S.stepsFor = rec.id;
+        mergeRec(r);
+        flash(ssaved, "Saved");
+      } catch (e) {
+        serr.textContent = e.message;
+        S.stepsDirty = true;
+      } finally {
+        saving = false;
+      }
+    }
+    function scheduleSave() {
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => saveStepsNow(), 400);
+    }
     function markDirty() {
       S.stepsDirty = JSON.stringify(S.stepsDraft) !== S.stepsBase;
-      dirtyEl.textContent = S.stepsDirty ? "Unsaved changes" : "";
-      saveBtn.disabled = !S.stepsDirty;
-      discardBtn.hidden = !S.stepsDirty;
       const n = S.stepsDraft.length;
       const ok = S.stepsDraft.filter((s) => s.reviewed).length;
       countLine.textContent = n ? `${n} step${n === 1 ? "" : "s"}, ${ok} approved` : "";
       renderTimeline();
+      if (S.stepsDirty) scheduleSave();
     }
     function renderTimeline() {
       if (!pl) return;
@@ -1133,8 +1277,11 @@
       pl.video.addEventListener("timeupdate", () => {
         if (playUntil != null && pl.video.currentTime >= playUntil) { pl.video.pause(); playUntil = null; }
         moveHead();
+        paintHands();
       });
+      pl.video.addEventListener("seeked", paintHands);
       pl.video.addEventListener("loadedmetadata", renderTimeline);
+      pl.video.addEventListener("loadeddata", paintHands);
     }
     function sortIfNeeded() {
       const before = S.stepsDraft.map((s) => s.id).join(",");
@@ -1212,41 +1359,24 @@
       const row = rows.querySelector(`.srow[data-i="${S.stepsDraft.findIndex((x) => x.id === id)}"] .s-en`);
       if (row) row.focus();
     });
-    saveBtn.addEventListener("click", async () => {
-      serr.textContent = "";
-      for (const [i, s] of S.stepsDraft.entries()) {
-        if (!(s.en || "").trim()) { serr.textContent = `Step ${i + 1}: write the instruction in English.`; return; }
-        if (!(s.start < s.end)) { serr.textContent = `Step ${i + 1}: the start must be before the end.`; return; }
-      }
-      saveBtn.disabled = true;
-      try {
-        const r = await api("PUT", `/api/rec/${encodeURIComponent(rec.id)}/steps`, { steps: S.stepsDraft });
-        S.stepsDirty = false;
-        S.stepsFor = null;
-        mergeRec(r);
-        flash(ssaved, "Saved");
-      } catch (e) {
-        serr.textContent = e.message;
-        markDirty();
-      }
-    });
-    discardBtn.addEventListener("click", () => {
-      S.stepsDraft = JSON.parse(S.stepsBase);
-      serr.textContent = "";
-      dmsg.textContent = "";
-      renderRows();
-    });
     renderRows();
+    S.stepsFlush = () => { clearTimeout(saveTimer); saveStepsNow(); };
 
     let lastDraftJob = rec.job && rec.job.kind === "draft" ? rec.job.finished : null;
     return {
       update(r) {
         refreshDraft(r);
         showJob(dprog, derr, r, ["draft"]);
+        if (r.ready && r.ready.hands) {
+          loadHandsPreview(r).then((idx) => { stepsHandsIdx = idx; paintHands(); }).catch(() => {});
+        } else {
+          stepsHandsIdx = null;
+          paintHands();
+        }
         const j = r.job;
         if (j && j.kind === "draft" && j.state === "done" && j.finished !== lastDraftJob) {
           lastDraftJob = j.finished;
-          dmsg.textContent = S.stepsDirty ? "The AI draft is ready. Discard your changes to see it." : "The AI draft is ready. Check every step before you approve it.";
+          dmsg.textContent = "The AI draft is ready. Check every step before you approve it.";
         }
         const base = JSON.stringify(r.steps || []);
         if (!S.stepsDirty && (S.stepsFor !== r.id || base !== S.stepsBase)) {
@@ -1260,11 +1390,55 @@
         }
         addBtn.disabled = !r.clip_url;
       },
+      leave() {
+        clearTimeout(saveTimer);
+        saveStepsNow();
+        S.stepsFlush = null;
+      },
     };
   }
-  viewSteps.shape = (rec) => (rec ? String(rec.clip_url) : "");
+  viewSteps.shape = (rec) => (rec ? `${rec.clip_url}|${rec.track2d_url || ""}|${!!(rec.ready && rec.ready.hands)}` : "");
 
-  // ---------------------------------------------------------------- 5 ready
+  // ---------------------------------------------------------------- 5 review
+  function consentSummary(card, rec) {
+    const c = rec.consent || {};
+    const ans = (v) => (v === "yes" ? "Yes" : v === "no" ? "No" : "Not asked");
+    const dl = h("dl", { class: "summary" });
+    const add = (k, v, no) => dl.append(h("dt", { text: k }), h("dd", { class: no ? "no" : "", text: v }));
+    add("Teach people", ans(c.people), c.people === "no");
+    add("AI drafting", ans(c.ai), c.ai === "no");
+    add("Robots, after a person", ans(c.robots), c.robots === "no");
+    add("Name and face", c.face === "yes" ? `Yes${rec.worker && rec.worker.name ? `, ${rec.worker.name}` : ""}` : c.face === "no" ? "No, hands only" : "Not asked, hands only", false);
+    add("His share", c.share_pct == null ? "Not set, mockup" : `${c.share_pct}%, mockup`, false);
+    card.append(h("h3", { text: "What he agreed to" }), dl);
+  }
+
+  function viewReview(card, rec) {
+    const rd = rec.ready || {};
+    card.append(h("h2", { text: "Review" }),
+      h("p", { class: "lede", text: "Look everything over before you put it in the demo." }));
+    const items = [
+      [rd.clip, "Video"],
+      [rd.hands, "Hands found"],
+      [rd.steps, rd.steps_total ? `Steps written: ${rd.steps_total}` : "Steps written"],
+      [rd.steps_total > 0 && rd.approved === rd.steps_total, `Steps approved by a person: ${rd.approved || 0} of ${rd.steps_total || 0}`],
+      [rd.consent, "Consent recorded"],
+      [rd.owned, "We own this recording"],
+      [rd.no_private, "No faces, screens, logos or documents in view"],
+    ];
+    card.append(h("ul", { class: "checklist", id: "review-list" }, items.map(([ok, text]) =>
+      h("li", { class: ok ? "" : "no" }, h("span", { class: `mark ${ok ? "done" : "needs"}` }, ok ? svg(ICON.check) : null), text))));
+    consentSummary(card, rec);
+    if (!rd.can_activate && (rd.why_not || []).length) {
+      card.append(h("ul", { class: "why-list" }, rd.why_not.map((w) => h("li", { text: w }))));
+    } else if (rd.can_activate && !rec.active) {
+      card.append(h("p", { class: "ok-msg", text: "Everything needed is in place. Go to Ready to use it in the demo." }));
+    }
+    return {};
+  }
+  viewReview.shape = (rec) => (rec ? JSON.stringify([rec.ready, rec.consent, rec.worker]) : "");
+
+  // ---------------------------------------------------------------- 6 ready
   async function activate(id, btn, err) {
     err.textContent = "";
     btn.disabled = true;
@@ -1281,29 +1455,7 @@
   function viewReady(card, rec) {
     const rd = rec.ready || {};
     card.append(h("h2", { text: "Ready" }),
-      h("p", { class: "lede", text: rec.active ? "This recording is in the demo." : "Check everything, then put it in the demo." }));
-    const items = [
-      [rd.clip, "Video"],
-      [rd.steps, rd.steps_total ? `Steps written: ${rd.steps_total}` : "Steps written"],
-      [rd.steps_total > 0 && rd.approved === rd.steps_total, `Steps approved by a person: ${rd.approved || 0} of ${rd.steps_total || 0}`],
-      [rd.hands, "Hands found"],
-      [rd.consent, "Consent recorded"],
-      [rd.owned, "We own this recording"],
-      [rd.no_private, "No faces, screens, logos or documents in view"],
-    ];
-    card.append(h("ul", { class: "checklist", id: "ready-list" }, items.map(([ok, text]) =>
-      h("li", { class: ok ? "" : "no" }, h("span", { class: `mark ${ok ? "done" : "needs"}` }, ok ? svg(ICON.check) : null), text))));
-
-    const c = rec.consent || {};
-    const ans = (v) => (v === "yes" ? "Yes" : v === "no" ? "No" : "Not asked");
-    const dl = h("dl", { class: "summary" });
-    const add = (k, v, no) => dl.append(h("dt", { text: k }), h("dd", { class: no ? "no" : "", text: v }));
-    add("Teach people", ans(c.people), c.people === "no");
-    add("AI drafting", ans(c.ai), c.ai === "no");
-    add("Robots, after a person", ans(c.robots), c.robots === "no");
-    add("Name and face", c.face === "yes" ? `Yes${rec.worker && rec.worker.name ? `, ${rec.worker.name}` : ""}` : c.face === "no" ? "No, hands only" : "Not asked, hands only", false);
-    add("His share", c.share_pct == null ? "Not set, mockup" : `${c.share_pct}%, mockup`, false);
-    card.append(h("h3", { text: "What he agreed to" }), dl);
+      h("p", { class: "lede", text: rec.active ? "This recording is in the demo." : "Put it in the demo when you are satisfied with the review." }));
 
     const err = h("p", { class: "err", id: "ready-err" });
     const msg = h("p", { class: "ok-msg", id: "ready-msg" });
@@ -1320,8 +1472,8 @@
       card.append(h("div", { class: "row" },
         h("button", { class: "btn big", type: "button", id: "btn-activate", disabled: !rd.can_activate, onclick: (e) => activate(rec.id, e.currentTarget, err) }, "Use in the demo"),
         h("span", { class: "hint", text: "The demo starts again from screen 1 with this recording." })));
-      if (!rd.can_activate && (rd.why_not || []).length) {
-        card.append(h("ul", { class: "why-list" }, rd.why_not.map((w) => h("li", { text: w }))));
+      if (!rd.can_activate) {
+        card.append(h("p", { class: "why", text: "Finish the steps before this on the Review step." }));
       }
     }
     card.append(msg, err);
@@ -1344,7 +1496,7 @@
   }
   viewReady.shape = (rec) => (rec ? JSON.stringify([rec.ready, rec.consent, rec.worker, rec.active, rec.is_original]) : "");
 
-  const VIEWS = { 1: viewVideo, 2: viewConsent, 3: viewHands, 4: viewSteps, 5: viewReady };
+  const VIEWS = { 1: viewVideo, 2: viewHands, 3: viewSteps, 4: viewConsent, 5: viewReview, 6: viewReady };
 
   // ---------------------------------------------------------------- page wiring
   const btnNew = $("btn-new");

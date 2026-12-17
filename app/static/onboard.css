@@ -75,7 +75,7 @@ h3 { font-size: 19px; font-weight: 600; }
 .free { margin-top: 12px; font-size: 14px; color: var(--muted); }
 
 /* step rail: a stepper with a status under each step */
-.rail { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin-bottom: 16px; padding: 14px 6px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.rail { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); margin-bottom: 16px; padding: 14px 6px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
 .rail button { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; border: 0; background: none; padding: 0 4px; min-width: 0; color: var(--muted); }
 .rail button::before { content: ""; position: absolute; top: 15px; right: calc(50% + 22px); left: calc(-50% + 22px); height: 2px; border-radius: 1px; background: var(--track); }
 .rail button:first-child::before { display: none; }

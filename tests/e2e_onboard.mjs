@@ -216,7 +216,43 @@ async function main() {
   ok("title saves by PUT", true);
   ok("step header shows the title", await page.waitFor(`/Test skill: fit a part/.test(document.querySelector('#step-card .eyebrow')?.innerText || '')`, 6000, "title in header"));
 
-  // 3. consent
+  // 2. hands
+  await page.click("#btn-next");
+  await page.waitFor(`/Hands detection/.test(document.querySelector('#step-card h2')?.innerText || '')`, 5000, "hands step");
+  const hd = await waitRec(id, (r) => r.hands && (!r.job || r.job.state !== "running"), 180000, "hands found");
+  ok("hand finding runs locally and reports", !!hd.hands, JSON.stringify(hd.hands));
+  await page.waitFor(`/Hands found/.test(document.querySelector('#hands-result').innerText)`, 8000, "hands result line");
+  ok("hands result line", true, await page.eval(`document.querySelector('#hands-result').innerText`));
+  await page.shot("onboard_04_hands.png");
+
+  // 3. steps: fake draft, then edit and approve
+  await page.click("#btn-next");
+  await page.waitFor(`!!document.querySelector('#btn-draft')`, 5000, "steps step");
+  // AI draft still needs his AI consent and the ownership check, even though consent is a later step
+  await api(`/api/rec/${id}`, "PUT", { consent: { ai: "yes" }, checks: { owned: true } });
+  await waitRec(id, (r) => r.draft && r.draft.allowed, 8000, "draft allowed after AI consent");
+  await page.waitFor(`!document.querySelector('#btn-draft').disabled`, 10000, "draft button enabled");
+  await page.click("#btn-draft");
+  const dr = await waitRec(id, (r) => r.steps.length === 3 && (!r.job || r.job.state !== "running"), 30000, "fake draft");
+  ok("fake draft writes 3 steps", dr.draft_source === "fake", dr.steps.map((s) => s.en).join(", "));
+  await page.waitFor(`document.querySelectorAll('#srows .srow').length === 3`, 8000, "3 step rows");
+  // a new empty step must be refused before saving
+  await page.click("#btn-add-step");
+  ok("Add step works even when the draft fills the whole clip", (await page.eval(`document.querySelectorAll('#srows .srow').length`)) === 4);
+  await sleep(600);
+  ok("empty English is caught before saving", /write the instruction in English/.test(await page.eval(`document.querySelector('#steps-err').innerText`)));
+  // delete the blank row
+  await page.eval(`[...document.querySelectorAll('#srows .srow')].find((r) => !r.querySelector('.s-en').value).querySelector('button[title="Delete this step"]').click()`);
+  ok("deleting the blank row leaves the 3 drafted steps", (await page.eval(`document.querySelectorAll('#srows .srow').length`)) === 3);
+  await page.eval(`(() => { const th = document.querySelector('#srows .srow .s-th'); th.value = 'ทดสอบ'; th.dispatchEvent(new Event('input', {bubbles:true})); return true; })()`);
+  await page.eval(`document.querySelectorAll('#srows .s-ok').forEach((c) => { if (!c.checked) c.click(); })`);
+  await sleep(600);
+  const sv = await waitRec(id, (r) => r.steps.length === 3 && r.steps.every((s) => s.reviewed), 8000, "steps saved");
+  ok("edited steps save, all approved, Thai kept, my fields kept", sv.steps[0].th === "ทดสอบ" && sv.steps.every((s) => "my" in s && "check_th" in s), JSON.stringify(sv.steps[0]));
+  ok("steps step has no extra speed or full screen row", await page.eval(`!document.querySelector('#step-card .ctrl')`));
+  await page.shot("onboard_05_steps.png");
+
+  // 4. consent
   await page.click("#btn-next");
   await page.waitFor(`!!document.querySelector('#c-by')`, 5000, "consent form");
   await page.type("#c-by", "Field team lead");
@@ -234,54 +270,13 @@ async function main() {
   ok("face no keeps hands only", cons.worker.display === "hands_only" && !cons.worker.name, JSON.stringify(cons.worker));
   await page.waitFor(`/Consent complete/.test(document.querySelector('#c-status').innerText)`, 6000, "consent complete line");
   ok("consent log lists the changes", (await page.eval(`document.querySelectorAll('#c-log li').length`)) >= 5);
-  await page.shot("onboard_04_consent.png");
+  await page.shot("onboard_06_consent.png");
 
-  // 4. hands
+  // 5. review, then 6. ready: activate, then switch back
   await page.click("#btn-next");
-  await page.waitFor(`!!document.querySelector('#btn-hands')`, 5000, "hands step");
-  await page.click("#btn-hands");
-  const hd = await waitRec(id, (r) => r.hands && (!r.job || r.job.state !== "running"), 180000, "hands found");
-  ok("hand finding runs locally and reports", !!hd.hands, JSON.stringify(hd.hands));
-  await page.waitFor(`/Hands found in/.test(document.querySelector('#hands-result').innerText)`, 8000, "hands result line");
-  ok("hands result line", true, await page.eval(`document.querySelector('#hands-result').innerText`));
-  await page.shot("onboard_05_hands.png");
-
-  // 5. steps: fake draft, then edit and approve
+  await page.waitFor(`!!document.querySelector('#review-list')`, 5000, "review step");
   await page.click("#btn-next");
-  await page.waitFor(`!!document.querySelector('#btn-draft')`, 5000, "steps step");
-  ok("Send is disabled until the agreement box is ticked", await page.eval(`document.querySelector('#btn-draft').disabled`));
-  await page.check("#draft-agree");
-  // The page may still hold the finished hands job as running until its next poll.
-  // Click only once the button is really enabled, or the click does nothing.
-  await page.waitFor(`!document.querySelector('#btn-draft').disabled`, 10000, "Send button enabled");
-  await page.click("#btn-draft");
-  const dr = await waitRec(id, (r) => r.steps.length === 3 && (!r.job || r.job.state !== "running"), 30000, "fake draft");
-  ok("fake draft writes 3 steps", dr.draft_source === "fake", dr.steps.map((s) => s.en).join(", "));
-  await page.waitFor(`document.querySelectorAll('#srows .srow').length === 3`, 8000, "3 step rows");
-  // a new empty step must be refused before saving
-  await page.click("#btn-add-step");
-  ok("Add step works even when the draft fills the whole clip", (await page.eval(`document.querySelectorAll('#srows .srow').length`)) === 4);
-  await page.click("#btn-save-steps");
-  ok("empty English is caught before saving", /write the instruction in English/.test(await page.eval(`document.querySelector('#steps-err').innerText`)));
-  // delete the blank row
-  await page.eval(`[...document.querySelectorAll('#srows .srow')].find((r) => !r.querySelector('.s-en').value).querySelector('button[title="Delete this step"]').click()`);
-  ok("deleting the blank row leaves the 3 drafted steps", (await page.eval(`document.querySelectorAll('#srows .srow').length`)) === 3);
-  await page.eval(`(() => { const th = document.querySelector('#srows .srow .s-th'); th.value = 'ทดสอบ'; th.dispatchEvent(new Event('input', {bubbles:true})); return true; })()`);
-  await page.eval(`document.querySelectorAll('#srows .s-ok').forEach((c) => { if (!c.checked) c.click(); })`);
-  await page.click("#btn-save-steps");
-  const sv = await waitRec(id, (r) => r.steps.length === 3 && r.steps.every((s) => s.reviewed), 8000, "steps saved");
-  ok("edited steps save, all approved, Thai kept, my fields kept", sv.steps[0].th === "ทดสอบ" && sv.steps.every((s) => "my" in s && "check_th" in s), JSON.stringify(sv.steps[0]));
-  // slow motion
-  await page.click(`#step-card .ctrl .seg.speed button[data-rate="0.5"]`);
-  ok("0.5x slows every player on the page", await page.eval(`[...document.querySelectorAll('#step-card video')].every((v) => v.playbackRate === 0.5)`));
-  const fs = await page.eval(`(async () => { const s = document.querySelector('#step-card .stage'); try { await s.requestFullscreen(); const on = document.fullscreenElement === s; await document.exitFullscreen(); return on ? "entered" : "not entered"; } catch (e) { return "refused: " + e.message; } })()`);
-  ok("full screen works on the player stage", fs === "entered", fs);
-  await page.click(`#step-card .ctrl .seg.speed button[data-rate="1"]`);
-  await page.shot("onboard_06_steps.png");
-
-  // 6. ready: activate, then switch back
-  await page.click("#btn-next");
-  await page.waitFor(`!!document.querySelector('#ready-list')`, 5000, "ready step");
+  await page.waitFor(`!!document.querySelector('#btn-activate')`, 5000, "ready step");
   ok("Use in the demo is enabled", await page.waitFor(`document.querySelector('#btn-activate') && !document.querySelector('#btn-activate').disabled`, 8000, "activate enabled"));
   await page.shot("onboard_07_ready.png");
   await page.click("#btn-activate");
@@ -293,9 +288,9 @@ async function main() {
   await page.waitFor(`!!document.querySelector('#btn-activate')`, 15000, "switched back");
   ok("switch back restores the demo recording", (await api("/api/rec")).data.active === "original");
 
-  ok("the pipeline ends at Ready", await page.eval(`document.querySelectorAll('#rail button').length === 5 && !document.querySelector('#rail button[data-step="6"]')`));
+  ok("the pipeline ends at Ready", await page.eval(`document.querySelectorAll('#rail button').length === 6 && !document.querySelector('#rail button[data-step="7"]')`));
   // face yes still shows his name on the consent step
-  await page.click(`#rail button[data-step="2"]`);
+  await page.click(`#rail button[data-step="4"]`);
   await page.waitFor(`!!document.querySelector('#c-name')`, 5000, "consent again");
   await page.click(`.tri[data-q="face"] button[data-v="yes"]`);
   await page.waitFor(`!document.querySelector('#c-name').closest('label').hidden`, 3000, "name field shows");
@@ -313,8 +308,9 @@ async function main() {
   ok("wide video has no stereo or cut controls", await page.eval(`!document.querySelector('#trim-stereo') && !document.querySelector('#btn-cut')`));
   await waitRec(sid, (r) => !r.job || r.job.state !== "running", 60000, "wide video settled");
   await page.click(`#rail button[data-step="5"]`);
+  ok("not ready: why list on review", await page.waitFor(`document.querySelectorAll('.why-list li').length > 0`, 5000, "why on review"), await page.eval(`document.querySelector('.why-list')?.innerText.replace(/\\n/g, '; ')`));
+  await page.click(`#rail button[data-step="6"]`);
   await page.waitFor(`!!document.querySelector('#btn-delete')`, 5000, "delete button");
-  ok("not ready: why list shown", await page.eval(`document.querySelectorAll('.why-list li').length > 0`), await page.eval(`document.querySelector('.why-list')?.innerText.replace(/\\n/g, '; ')`));
   await page.click("#btn-delete");
   ok("first click only asks", await page.eval(`/Delete for good/.test(document.querySelector('#btn-delete').innerText)`) && !!(await rec(sid)));
   await page.click("#btn-delete");

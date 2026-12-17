@@ -14,18 +14,18 @@ Server side lives in `app/recordings.py`; this page only calls `/api/rec...`.
 ## Page structure
 - Top bar (same as /lab): brand, `.screens` nav (1 to 5 POST /api/screen then open "/", 6 opens /lab),
   `#conn` ("The app is not answering", shown when polling fails), "Back to the demo".
-- `section.detail`: `#rail` (stepper: 5 `button[data-step]`, `.on` = current, `.done`, `.busy`
+- `section.detail`: `#rail` (stepper: 6 `button[data-step]`, `.on` = current, `.done`, `.busy`
   while a job for that step runs; `.dot.mark.done/.needs`; a status line under each from `railSub()`),
-  `#step-card` (the current step, with an `.eyebrow` "Step n of 5" added by `renderStep()`),
+  `#step-card` (the current step, with an `.eyebrow` "Step n of 6" added by `renderStep()`),
   `#btn-back`, `#nav-note`, `#btn-next` (the nav row is sticky at the bottom).
 - Open a recording with the URL hash: `#rec=<id>&step=<n>`, or `#new` for a new upload. There is no
   recordings list or passport column on the page anymore.
 - Hidden file input: `#file-video` (new upload).
-- URL hash keeps the place: `#new` or `#rec=<id>&step=<n>`. Esc goes back to `/`
+- URL hash keeps the place: `#new` or `#rec=<id>&step=<n>`. Esc goes back to `/lesson`
   (not while typing or in full screen).
 
 ## Main JS pieces (onboard.js)
-- `S`: page state. `S.list` = last `GET /api/rec`, `S.rec` = selected recording, `S.step` 1..5.
+- `S`: page state. `S.list` = last `GET /api/rec`, `S.rec` = selected recording, `S.step` 1..6.
 - `api(method, path, body)`: fetch wrapper, throws `Error(data.error)`. `sendFile(url, file, type, onProgress)`:
   XHR upload with real progress. Both bump `S.seq` so an older poll never overwrites newer state.
 - `pollLoop()` / `refreshNow()` / `applyList()` / `mergeRec()`: poll every 1 s while any job runs
@@ -35,8 +35,9 @@ Server side lives in `app/recordings.py`; this page only calls `/api/rec...`.
   `setIfIdle()` and `S.pending` stop polls from overwriting a field being edited.
 - `player(url, {overlay, extra})`: video + speed buttons (0.25x/0.5x/1x, shared, saved in
   localStorage `muekru.onboardRate`) + "Full screen" on the `.stage` (video plus overlay canvas).
-- `drawHands()` / `nearestFrame()`: 2D skeleton overlay on step 3. Left `#c98a12`, right `#3f8f7c`.
-  Draws only frames the tracker really saw (within 1.5 frames), never in between.
+- `drawHandsOverlay()` / `hands/preview`: skeleton on the clip canvas after `ready.hands`. Left `#c98a12`,
+  right `#3f8f7c`. `GET /api/rec/<id>/hands/preview` is trainer-only (not counted as a learner leak).
+  `track2d.mp4` is also built in the hands job (or `POST .../track2d`) for a burned-in copy.
 - `progress()`, `showJob()`: progress bars and job failure messages.
 - `twoClick()`: "Delete for good?" style confirm (4 s window).
 
@@ -44,10 +45,11 @@ Server side lives in `app/recordings.py`; this page only calls `/api/rec...`.
 | Step | View | Done when | Calls |
 |---|---|---|---|
 | 1 Video | `viewUpload` (no rec) / `viewVideo` (`#title`, one player, no speed) | `ready.clip` and a title | `POST /api/rec/upload?name=` (raw body), `PUT /api/rec/<id> {title}` on change. The whole upload is prepared as the clip (`POST /api/rec/<id>/clip` from 0 to its length, no stereo crop). A title typed before the file is saved with the upload. Original: shows the clip and the title. |
-| 2 Consent | `viewConsent` (`#c-by #c-on #c-signed`, `.tri[data-q]`, `#c-name`, `#c-share`, `#c-owned #c-private`, `#c-status`, `#c-log`) | `consent_confirmed` + both checks | `PUT /api/rec/<id> {worker / consent / checks}` per field |
-| 3 Hands | `viewHands` (`#btn-hands`, `#hands-result`) | `ready.hands` | `POST /api/rec/<id>/hands`, `GET /api/rec/<id>/hands` for the overlay |
-| 4 Steps | `viewSteps` (`#draft-agree #btn-draft`, `#srows`, `#btn-add-step #btn-save-steps`, `#steps-err`) | every step approved | `POST /api/rec/<id>/draft {confirm:true}`, `PUT /api/rec/<id>/steps {steps}` |
-| 5 Ready | `viewReady` (`#ready-list`, `#btn-activate`, `#btn-switch-back`, `#btn-delete`) | `active` | `POST /api/rec/<id>/activate`, `POST /api/rec/original/activate`, `POST /api/rec/<id>/delete` |
+| 2 Hands | `viewHands` (player switches to `track2d_url` when ready) | `ready.hands` | `POST /api/rec/<id>/hands` runs `hands.py`, `hands_cutout.py`, `track2d.py`; `GET /api/rec/<id>/hands` is the coverage strip only |
+| 3 Steps | `viewSteps` (`#btn-draft`, `#srows`, `#btn-add-step`, `#steps-err`, auto-save) | every step approved | `POST /api/rec/<id>/draft {confirm:true}`, `PUT /api/rec/<id>/steps {steps}` on each edit |
+| 4 Consent | `viewConsent` (`#c-by #c-on #c-signed`, `.tri[data-q]`, `#c-name`, `#c-share`, `#c-owned #c-private`, `#c-status`, `#c-log`) | `consent_confirmed` + both checks | `PUT /api/rec/<id> {worker / consent / checks}` per field |
+| 5 Review | `viewReview` (`#review-list`, consent summary, `#why-list` when not ready) | `ready.can_activate` or `active` | read-only |
+| 6 Ready | `viewReady` (`#btn-activate`, `#btn-switch-back`, `#btn-delete`) | `active` | `POST /api/rec/<id>/activate`, `POST /api/rec/original/activate`, `POST /api/rec/<id>/delete` |
 
 Step editor: rows stay sorted by start time, because the server sorts by start on save (so there is
 no move up/down). Unknown step fields are kept. Changing Thai text sets `th_status` back to "draft".
