@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MueKru · Device hub</title>
+<link rel="stylesheet" href="/static/fonts.css">
+<link rel="stylesheet" href="/static/home.css">
+<link rel="stylesheet" href="/static/devices.css">
+</head>
+<body>
+  <header class="bar">
+    <a class="brand" href="/"><b>MueKru</b> <span lang="th">มือครู</span></a>
+    <span class="local"><i></i>Device hub</span>
+    <a class="pill ghost" href="/">Back to desks</a>
+  </header>
+
+  <main id="main">
+    <p class="err" id="err"></p>
+
+    <section id="overview">
+      <p class="kicker">Wi-Fi devices</p>
+      <h1 class="page-title">Device hub</h1>
+      <p class="lede">Drag a camera or a Wio Terminal onto a trainee in a session. Click a trainee to see the expert clip beside their live camera.</p>
+
+      <div class="devices-grid">
+        <div class="card">
+          <h2>Cameras <span class="count" id="cam-count"></span></h2>
+          <ul class="dev-list" id="cam-list"></ul>
+        </div>
+        <div class="card">
+          <h2>Wio Terminals <span class="count" id="wio-count"></span></h2>
+          <ul class="dev-list" id="wio-list"></ul>
+        </div>
+      </div>
+
+      <h2 class="list-title">Sessions</h2>
+      <div id="sessions" class="sessions-cards"></div>
+    </section>
+
+    <section id="detail" hidden>
+      <button class="back" type="button" id="detail-back">Device hub</button>
+      <div class="detail-head">
+        <div>
+          <p class="kicker" id="detail-session"></p>
+          <h1 class="page-title" id="detail-name"></h1>
+        </div>
+        <div class="step-controls">
+          <span class="step-badge" id="detail-step">Step –</span>
+          <button class="btn small ghost" type="button" id="step-prev">Prev</button>
+          <button class="btn small" type="button" id="step-next">Next</button>
+        </div>
+      </div>
+
+      <div class="pair">
+        <div class="card media-card">
+          <h2>Expert</h2>
+          <div class="media-box">
+            <video id="expert-video" muted loop playsinline preload="auto"></video>
+          </div>
+          <p class="small muted" id="expert-range"></p>
+        </div>
+        <div class="card media-card">
+          <h2>Trainee · live</h2>
+          <div class="media-box">
+            <img id="live-img" alt="Trainee live camera" hidden>
+            <p class="placeholder" id="live-note">No camera assigned</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 id="action-title"></h2>
+        <p class="step-desc" id="step-desc"></p>
+        <p class="assign-note muted" id="assign-note"></p>
+      </div>
+    </section>
+  </main>
+<script src="/static/devices.js"></script>
+</body>
+</html>

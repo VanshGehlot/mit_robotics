@@ -8,7 +8,7 @@
   <img alt="The server has no dependencies" src="https://img.shields.io/badge/server-no%20dependencies-0f4a3a">
   <img alt="Runs offline" src="https://img.shields.io/badge/runs-offline-0f4a3a">
   <img alt="7 lesson languages" src="https://img.shields.io/badge/lesson%20languages-7-c98a12">
-  <img alt="58 unit tests" src="https://img.shields.io/badge/unit%20tests-58%20passing-c98a12">
+  <img alt="71 unit tests" src="https://img.shields.io/badge/unit%20tests-71%20passing-c98a12">
 </p>
 
 <p align="center">
@@ -74,16 +74,16 @@ robot_open = learner_passed        (on the steps as they are now)
 
 ## What you get
 
-| | |
-|:--|:--|
-| **A lesson in 7 languages** | Thai, Burmese, Khmer, Lao, Vietnamese, Chinese and English. Steps can be read aloud, slowed to 0.25x and shown full size. |
-| **Steps drafted for you** | An AI model drafts 4 or 5 short steps from frames of the clip. A person edits and approves every one. |
-| **Consent as data** | Teach people, send pictures to an AI service, robot labs, name and face. Four answers, each yes, no or not asked, with who asked him and a change log. |
-| **3D hands from stereo video** | 21 points per hand found in each camera view, then triangulated with the rig's calibration. No smoothing, no guessing. |
-| **Robot lab** | A rotatable 3D view of his real hand motion, per step episodes with a ready or review verdict, and an episode download that carries his consent. |
-| **Add a recording in 6 steps** | Name the job, upload the video, find hands, write steps, record consent, review, use in the demo. All in the browser at `/onboard`. |
-| **Learner tests** | Record a try before and a try after for each learner, including anyone who did worse. |
-| **Stage ready** | Full screen mode, clicker support, a saved backup run, and a preflight script that says STOP when something is not ready. |
+|                                |                                                                                                                                                        |
+| :----------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **A lesson in 7 languages**    | Thai, Burmese, Khmer, Lao, Vietnamese, Chinese and English. Steps can be read aloud, slowed to 0.25x and shown full size.                              |
+| **Steps drafted for you**      | An AI model drafts 4 or 5 short steps from frames of the clip. A person edits and approves every one.                                                  |
+| **Consent as data**            | Teach people, send pictures to an AI service, robot labs, name and face. Four answers, each yes, no or not asked, with who asked him and a change log. |
+| **3D hands from stereo video** | 21 points per hand found in each camera view, then triangulated with the rig's calibration. No smoothing, no guessing.                                 |
+| **Robot lab**                  | A rotatable 3D view of his real hand motion, per step episodes with a ready or review verdict, and an episode download that carries his consent.       |
+| **Add a recording in 6 steps** | Name the job, upload the video, find hands, write steps, record consent, review, use in the demo. All in the browser at `/onboard`.                    |
+| **Learner tests**              | Record a try before and a try after for each learner, including anyone who did worse.                                                                  |
+| **Stage ready**                | Full screen mode, clicker support, a saved backup run, and a preflight script that says STOP when something is not ready.                              |
 
 ## Quick start
 
@@ -98,13 +98,13 @@ python3 scripts/sample_setup.py
 
 The starter set is a test pattern video with three placeholder steps and no consent, so the robot side starts locked. That is the rule working. To use a real recording, open `/onboard` and follow the six steps.
 
-| Command | What it does |
-|:--|:--|
-| `./run.sh` | Start and open the browser |
-| `./run.sh --rehearsal` | Practice run. Passes are tagged and not counted |
+| Command                | What it does                                                                      |
+| :--------------------- | :-------------------------------------------------------------------------------- |
+| `./run.sh`             | Start and open the browser                                                        |
+| `./run.sh --rehearsal` | Practice run. Passes are tagged and not counted                                   |
 | `./run.sh --simulated` | Rehearse as if he said yes. Every page says Simulated and the download stays shut |
-| `./run.sh --stage` | Test the learner on a short set of steps |
-| `./run.sh --kiosk` | Full screen window for a stage, screen kept awake |
+| `./run.sh --stage`     | Test the learner on a short set of steps                                          |
+| `./run.sh --kiosk`     | Full screen window for a stage, screen kept awake                                 |
 
 Finding hands in your own video needs a few extra packages (`mediapipe`, `opencv-python`, `numpy`) in a Python 3.12 environment. The lesson side works without them. Local step drafting uses the same stack; optional `torch`, `transformers`, and `pillow` add BLIP scene captions on the laptop (no network).
 
@@ -121,6 +121,50 @@ Finding hands in your own video needs a few extra packages (`mediapipe`, `opencv
 
 Other keys: `L` language, `P` read aloud, `Z` full size video, `,` and `.` speed, `C` robot permission, `O` add a recording, `E` learner tests, `Shift R` reset, `H` help. A clicker's Page Down follows screens 1 to 6.
 
+## Device hub (Wi-Fi camera + Wio Terminal)
+
+Two room devices join the same Wi-Fi as this laptop and talk to the admin panel:
+
+- an **ESP32-S3 camera** (Seeed XIAO ESP32S3 Sense) streams MJPEG and posts a heartbeat every 2 s
+- a **Wio Terminal** polls every ~700 ms and shows the step of the trainee it is assigned to: the action title, `Step n / total`, the trainee and the step description
+
+The trainer's page is **`/devices`** (also linked from the trainer desk on `/`):
+
+- connected **Cameras** and **Wio Terminals** are listed in two cards; each device chip is draggable while it is online
+- sessions list their trainees; drag a camera or a Wio chip onto a trainee's slot to assign it (a device belongs to one trainee at a time; `×` unassigns). A `Step n / total` badge shows on the trainee when their camera is online
+- click a trainee to open the side-by-side view: **Expert** — the active lesson clip (`/media/clip.mp4`), looped to the current step's time range — on the left, **Trainee · live** — the assigned camera's MJPEG stream — on the right. **Prev** / **Next** move the trainee's step; the Wio Terminal follows within one poll
+
+### Run it
+
+```bash
+./run.sh                          # listens on 0.0.0.0:8790 and prints the LAN URL
+# or
+python3 app/server.py --host 0.0.0.0 --port 8790
+```
+
+When the server starts on `0.0.0.0` it prints `Device hub: http://<LAN-IP>:8790/devices`. Find the laptop's LAN IP with `ipconfig getifaddr en0` (macOS); the devices need it for `SERVER_HOST`. Allow incoming connections for `python3` in the macOS firewall if asked.
+
+### Firmware
+
+| Device | Sketch | Board in Arduino IDE |
+|:--|:--|:--|
+| Camera | `firmware/camera/camera.ino` | XIAO_ESP32S3 (ESP32 Arduino core 3.x, OPI PSRAM) |
+| Wio Terminal | `firmware/wio_terminal/wio_terminal.ino` | Seeed Wio Terminal (Seeed SAMD Boards) |
+
+Edit the configuration block at the top of each sketch before flashing:
+
+```cpp
+const char* WIFI_SSID = "YOUR_WIFI_SSID";       // 2.4 GHz, WPA2 (the Wio cannot do WPA3 or 5 GHz)
+const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
+const char* SERVER_HOST = "192.168.1.100";      // LAN IP of this laptop
+const int SERVER_PORT = 8790;
+const char* DEVICE_ID = "cam-1";                // "wio-1" on the Wio sketch (DEVICE_NAME too on the camera)
+```
+
+Both sketches log to Serial at 115200 baud. The camera streams at `http://<camera-ip>/` and `/stream` and calls `POST /api/devices/heartbeat`; the Wio shows "Not assigned to a trainee yet" until it is dragged onto a trainee on `/devices`, then beeps and updates on each **Prev** / **Next**.
+
+Device API: `POST /api/devices/heartbeat`, `GET /api/device/wio/poll?id=&rssi=&uptime=`, `GET /api/devices`, `POST /api/devices/assign`, `POST /api/devices/unassign`, `POST /api/devices/step`, `GET /api/devices/trainee?id=`. Device state is kept in memory (offline after 6 s without a poll, `MUEKRU_DEVICE_TTL` overrides); assignments and per-trainee steps are saved in `data/devices.json`.
+
 ## Honest limits
 
 We would rather tell you than have you find out.
@@ -134,7 +178,7 @@ We would rather tell you than have you find out.
 ## Tests
 
 ```bash
-python3 -m unittest tests/test_app.py          # 58 unit tests, each on its own temp server
+python3 -m unittest tests/test_app.py          # 71 unit tests, each on its own temp server
 python3 tests/leak_check.py 8790               # live check: no hand data while robots are off
 node tests/e2e.mjs                             # the full demo flow in headless Chrome
 ```
@@ -146,7 +190,9 @@ The browser tests run Chrome behind a dead proxy, so nothing can leave the machi
 ```
 app/server.py          the server, the lock and every route (standard library only)
 app/recordings.py      upload, consent answers, jobs, switching recordings
-app/static/            the screens: lesson, robot lab, onboarding, learner tests
+app/devices.py         Wi-Fi camera + Wio Terminal registry, assignments, steps
+app/static/            the screens: lesson, robot lab, onboarding, learner tests, device hub
+firmware/              Arduino sketches for the Wi-Fi camera and the Wio Terminal
 scripts/hands.py       2D hand points in a video
 scripts/hands3d.py     3D hand points from a calibrated stereo pair
 scripts/robot_twin.py  hand motion mapped to gripper poses

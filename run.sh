@@ -19,6 +19,7 @@ set -eu
 cd "$(dirname "$0")"
 
 PORT=8790
+HOST="${HOST:-0.0.0.0}"  # listen on the LAN so the Wi-Fi camera and Wio Terminal can reach the server
 URL="http://127.0.0.1:$PORT"
 OPEN=1
 KIOSK=0
@@ -58,7 +59,7 @@ if curl -fs "$URL/api/health" >/dev/null 2>&1; then
 fi
 
 # shellcheck disable=SC2086
-"$PY" app/server.py --port "$PORT" $SERVER_ARGS &
+"$PY" app/server.py --host "$HOST" --port "$PORT" $SERVER_ARGS &
 PID=$!
 trap 'kill "$PID" 2>/dev/null; wait "$PID" 2>/dev/null; echo; echo "MueKru stopped."' INT TERM
 

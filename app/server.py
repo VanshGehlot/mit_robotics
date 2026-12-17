@@ -40,6 +40,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import statistics
 import subprocess
 import sys
@@ -61,6 +62,7 @@ import recordings  # noqa: E402  (upload, onboarding and switching recordings)
 import accounts  # noqa: E402  (trainer and trainee accounts, training sessions)
 import tap  # noqa: E402  (optional teacher's tap: camera check of the part; off unless --tap)
 import coach  # noqa: E402  (optional live coach, realtime voice; off unless --coach)
+import devices  # noqa: E402  (Wi-Fi camera and Wio Terminal on the LAN; trainer's /devices page)
 DATA_DIR = Path(os.environ.get("MUEKRU_DATA_DIR") or ROOT / "data").resolve()
 MEDIA_DIR = Path(os.environ.get("MUEKRU_MEDIA_DIR") or ROOT / "media").resolve()
 
@@ -1702,6 +1704,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json(labels)
             if path.startswith("/api/tap/"):
                 return tap.route(self, "GET", path)
+            if path.startswith("/api/devices") or path.startswith("/api/device/"):
+                return devices.route(self, "GET", path)
             if path == "/api/coach/step":
                 with LOCK:
                     labels = load_labels()
@@ -1717,6 +1721,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_file(STATIC_DIR / "onboard.html")
             if path in ("/lab", "/lab.html"):
                 return self.send_file(STATIC_DIR / "lab.html")
+            if path in ("/devices", "/devices.html"):
+                return self.send_file(STATIC_DIR / "devices.html")
             if path == "/api/tests":
                 with LOCK:
                     return self.send_json({"tests": load_tests(), "steps_total": len(lesson_ids(load_labels()))})
@@ -1811,6 +1817,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.handle_coach_session()
         if urlparse(self.path).path.startswith("/api/tap/"):
             return tap.route(self, "POST", urlparse(self.path).path)
+        if path.startswith("/api/devices"):
+            return devices.route(self, "POST", path)
         self.handle_write(POST_ACTIONS)
 
     def handle_coach_session(self):
@@ -1920,6 +1928,20 @@ recordings.init(sys.modules.get(__name__) or types.SimpleNamespace(**globals()))
 accounts.init(sys.modules.get(__name__) or types.SimpleNamespace(**globals()))
 coach.init(sys.modules.get(__name__) or types.SimpleNamespace(**globals()))
 tap.init(sys.modules.get(__name__) or types.SimpleNamespace(**globals()))
+devices.init(sys.modules.get(__name__) or types.SimpleNamespace(**globals()))
+
+
+def lan_ip() -> str:
+    """This laptop's LAN address, for the URL given to the Wi-Fi devices. Sends no packet."""
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s.connect(("10.255.255.255", 1))
+            return s.getsockname()[0]
+        finally:
+            s.close()
+    except OSError:
+        return ""
 
 
 def main() -> int:
@@ -1995,6 +2017,9 @@ def main() -> int:
              if STAGE_IDS else "")
           + (", live coach allowed (needs the internet)" if coach.ENABLED and coach.api_key() else "")
           + ")", flush=True)
+    if args.host in ("0.0.0.0", "::"):
+        print(f"Device hub: http://{lan_ip() or '<your LAN IP>'}:{args.port}/devices  "
+              f"(firmware in admin-panel/firmware/)", flush=True)
     if coach.ENABLED and not coach.api_key():
         print("Warning: --coach is on but VOICE_API_KEY is not set, so the live coach stays off.",
               file=sys.stderr, flush=True)

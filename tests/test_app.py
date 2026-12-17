@@ -1895,5 +1895,165 @@ class RecordingTests(unittest.TestCase):
                 self.assertEqual(srv.get(path)[0], 200, path)
 
 
+class DevicesTests(unittest.TestCase):
+    """Wi-Fi camera + Wio Terminal: registry, assignments, steps, /devices page."""
+
+    def start(self, **kw):
+        srv = Server(kw.pop("labels", make_labels()), **kw)
+
+        def stop():
+            err = srv.close()
+            self.assertNotIn("Traceback", err)
+            self.assertNotIn("failed", err)
+        self.addCleanup(stop)
+        return srv
+
+    def json_get(self, srv, path):
+        status, raw, _ = srv.get(path)
+        return status, json.loads(raw or b"{}")
+
+    def setup_session(self, srv):
+        _, trainer = srv.post("/api/accounts", {"name": "Nok", "role": "trainer"})
+        _, trainee = srv.post("/api/accounts", {"name": "Mai", "role": "trainee"})
+        _, session = srv.post("/api/sessions", {
+            "title": "Bottle", "trainer_id": trainer["id"], "recording_id": "original"})
+        srv.post("/api/sessions/attend", {"session_id": session["id"], "trainee_id": trainee["id"]})
+        return trainer, trainee, session
+
+    def test_heartbeat_registers_camera(self):
+        srv = self.start()
+        st, d = srv.post("/api/devices/heartbeat", {
+            "id": "cam-1", "kind": "camera", "name": "Camera 1",
+            "stream_url": "http://10.0.0.5/stream", "rssi": -51, "uptime": 12})
+        self.assertEqual((st, d), (200, {"ok": True}))
+        st, ov = self.json_get(srv, "/api/devices")
+        self.assertEqual(st, 200)
+        cam = ov["devices"][0]
+        self.assertEqual((cam["id"], cam["kind"], cam["name"], cam["ip"], cam["stream_url"]),
+                         ("cam-1", "camera", "Camera 1", "127.0.0.1", "http://10.0.0.5/stream"))
+        self.assertEqual((cam["rssi"], cam["uptime"], cam["online"]), (-51, 12, True))
+        self.assertEqual(srv.post("/api/devices/heartbeat", {"id": "cam 1", "kind": "camera"})[0], 400)
+        self.assertEqual(srv.post("/api/devices/heartbeat", {"id": "x", "kind": "drone"})[0], 400)
+
+    def test_wio_poll_registers_and_answers_unassigned(self):
+        srv = self.start()
+        st, d = self.json_get(srv, "/api/device/wio/poll?id=wio-1&rssi=-60&uptime=5")
+        self.assertEqual(st, 200)
+        self.assertEqual(d, {"assigned": False})
+        _, ov = self.json_get(srv, "/api/devices")
+        wio = next(x for x in ov["devices"] if x["id"] == "wio-1")
+        self.assertEqual((wio["kind"], wio["rssi"], wio["uptime"], wio["online"]), ("wio", -60, 5, True))
+        self.assertEqual(self.json_get(srv, "/api/device/wio/poll")[0], 400)
+
+    def test_assign_steals_unassign_and_steps(self):
+        srv = self.start()
+        _, trainee, session = self.setup_session(srv)
+        _, trainee2 = srv.post("/api/accounts", {"name": "An", "role": "trainee"})
+        srv.post("/api/sessions/attend", {"session_id": session["id"], "trainee_id": trainee2["id"]})
+        srv.post("/api/devices/heartbeat", {
+            "id": "cam-1", "kind": "camera", "name": "Camera 1", "stream_url": "http://10.0.0.5/stream"})
+        self.json_get(srv, "/api/device/wio/poll?id=wio-1")
+
+        st, ov = srv.post("/api/devices/assign", {"trainee_id": trainee["id"], "device_id": "cam-1"})
+        self.assertEqual(st, 200, ov)
+        st, ov = srv.post("/api/devices/assign", {
+            "trainee_id": trainee["id"], "device_id": "wio-1", "kind": "wio"})
+        self.assertEqual(st, 200, ov)
+        self.assertEqual([t["name"] for t in ov["trainees"]], ["Mai", "An"])
+        people = {p["id"]: p for p in ov["sessions"][0]["attendees"]}
+        mai = people[trainee["id"]]
+        self.assertEqual((mai["camera"], mai["wio"]), ("cam-1", "wio-1"))
+        self.assertTrue(mai["camera_online"])
+        self.assertTrue(mai["wio_online"])
+        self.assertEqual((mai["step"], mai["total"]), (1, 3))
+        self.assertEqual(mai["action"], "Test skill")
+
+        # a device belongs to one trainee at a time: assigning steals it
+        st, ov = srv.post("/api/devices/assign", {"trainee_id": trainee2["id"], "device_id": "cam-1"})
+        self.assertEqual(st, 200)
+        people = {p["id"]: p for p in ov["sessions"][0]["attendees"]}
+        self.assertIsNone(people[trainee["id"]]["camera"])
+        self.assertEqual(people[trainee2["id"]]["camera"], "cam-1")
+        self.assertEqual(srv.post("/api/devices/assign", {
+            "trainee_id": trainee2["id"], "device_id": "cam-1", "kind": "wio"})[0], 400)
+        self.assertEqual(srv.post("/api/devices/assign", {
+            "trainee_id": trainee2["id"], "device_id": "cam-9"})[0], 404)
+
+        # steps: next, next, clamp at the last; jump; clamp at the first
+        for _ in range(2):
+            self.assertEqual(srv.post("/api/devices/step", {"trainee_id": trainee["id"], "delta": 1})[0], 200)
+        _, d = self.json_get(srv, f"/api/devices/trainee?id={trainee['id']}")
+        self.assertEqual((d["step"]["number"], d["step"]["index"], d["step"]["total"]), (3, 2, 3))
+        srv.post("/api/devices/step", {"trainee_id": trainee["id"], "delta": 1})
+        self.assertEqual(self.json_get(
+            srv, f"/api/devices/trainee?id={trainee['id']}")[1]["step"]["number"], 3)
+        srv.post("/api/devices/step", {"trainee_id": trainee["id"], "step": 1})
+        self.assertEqual(self.json_get(
+            srv, f"/api/devices/trainee?id={trainee['id']}")[1]["step"]["number"], 1)
+        srv.post("/api/devices/step", {"trainee_id": trainee["id"], "delta": -1})
+        self.assertEqual(self.json_get(
+            srv, f"/api/devices/trainee?id={trainee['id']}")[1]["step"]["number"], 1)
+        self.assertEqual(srv.post("/api/devices/step", {"trainee_id": "nobody", "delta": 1})[0], 404)
+
+        # the wio poll carries the step for the trainee it is assigned to
+        st, poll = self.json_get(srv, "/api/device/wio/poll?id=wio-1&rssi=-58&uptime=99")
+        self.assertEqual(st, 200)
+        self.assertEqual(poll, {
+            "assigned": True, "trainee": "Mai", "trainee_id": trainee["id"],
+            "action": "Test skill", "description": "Pick up the housing", "step": 1, "total": 3})
+
+        # unassign: wio stops getting the step, camera goes back to no one
+        st, _ = srv.post("/api/devices/unassign", {"trainee_id": trainee["id"], "kind": "wio"})
+        self.assertEqual(st, 200)
+        self.assertEqual(self.json_get(srv, "/api/device/wio/poll?id=wio-1")[1], {"assigned": False})
+        st, ov = srv.post("/api/devices/unassign", {"trainee_id": trainee2["id"], "kind": "camera"})
+        self.assertEqual(st, 200)
+        people = {p["id"]: p for p in ov["sessions"][0]["attendees"]}
+        self.assertIsNone(people[trainee2["id"]]["camera"])
+        self.assertFalse(people[trainee2["id"]]["camera_online"])
+
+    def test_trainee_detail_has_clip_and_camera(self):
+        srv = self.start()
+        _, trainee, session = self.setup_session(srv)
+        srv.post("/api/devices/heartbeat", {
+            "id": "cam-1", "kind": "camera", "name": "Camera 1", "stream_url": "http://10.0.0.5/stream"})
+        srv.post("/api/devices/assign", {"trainee_id": trainee["id"], "device_id": "cam-1"})
+        st, d = self.json_get(srv, f"/api/devices/trainee?id={trainee['id']}")
+        self.assertEqual(st, 200)
+        self.assertEqual(d["trainee"], {"id": trainee["id"], "name": "Mai"})
+        self.assertEqual(d["session"], {"id": session["id"], "title": "Bottle"})
+        self.assertEqual((d["step"]["index"], d["step"]["number"], d["step"]["total"]), (0, 1, 3))
+        self.assertEqual(d["step"]["action"], "Test skill")
+        self.assertEqual(d["step"]["description"], "Pick up the housing")
+        self.assertEqual((d["step"]["start"], d["step"]["end"]), (0.0, 5.0))
+        self.assertEqual(d["camera"]["stream_url"], "http://10.0.0.5/stream")
+        self.assertTrue(d["camera"]["online"])
+        self.assertIsNone(d["wio"])
+        self.assertTrue(d["clip_url"].startswith("/media/clip.mp4?v="), d["clip_url"])
+        self.assertIsNone(d["poster_url"])  # the test media has no poster
+        self.assertEqual(self.json_get(srv, "/api/devices/trainee")[0], 400)
+        self.assertEqual(self.json_get(srv, "/api/devices/trainee?id=nobody")[0], 404)
+
+    def test_device_goes_offline_after_ttl(self):
+        srv = self.start(env={"MUEKRU_DEVICE_TTL": "0.4"})
+        srv.post("/api/devices/heartbeat", {
+            "id": "cam-1", "kind": "camera", "stream_url": "http://10.0.0.5/stream"})
+        self.assertTrue(self.json_get(srv, "/api/devices")[1]["devices"][0]["online"])
+        time.sleep(0.7)
+        self.assertFalse(self.json_get(srv, "/api/devices")[1]["devices"][0]["online"])
+
+    def test_devices_page_serves(self):
+        srv = self.start()
+        st, page, _ = srv.get("/devices")
+        self.assertEqual(st, 200)
+        self.assertIn(b"Device hub", page)
+        self.assertIn(b"/static/devices.js", page)
+        self.assertEqual(srv.get("/static/devices.js")[0], 200)
+        self.assertEqual(srv.get("/static/devices.css")[0], 200)
+        st, home, _ = srv.get("/")
+        self.assertEqual(st, 200)
+        self.assertIn(b"/devices", home)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
