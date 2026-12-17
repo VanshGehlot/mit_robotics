@@ -13,7 +13,7 @@ Server side lives in `app/recordings.py`; this page only calls `/api/rec...`.
 - No confirm()/alert() dialogs (they block the CDP tests). Deletes use a two-click button.
 
 ## Page structure
-- Top bar (same as /lab): brand, `.screens` nav (1 to 5 POST /api/screen then open "/", 6 opens /lab),
+- Top bar: brand, page title "Add a recording", hackathon hosts (no demo screen nav).
   `#conn` ("The app is not answering", shown when polling fails), "Back to the demo".
 - `section.detail`: `#rail` (stepper: 6 `button[data-step]`, `.on` = current, `.done`, `.busy`
   while a job for that step runs; `.dot.mark.done/.needs`; a status line under each from `railSub()`),
@@ -22,7 +22,7 @@ Server side lives in `app/recordings.py`; this page only calls `/api/rec...`.
 - Open a recording with the URL hash: `#rec=<id>&step=<n>`, or `#new` for a new upload. There is no
   recordings list or passport column on the page anymore.
 - Hidden file input: `#file-video` (new upload).
-- URL hash keeps the place: `#new` or `#rec=<id>&step=<n>`. Esc goes back to `/lesson`
+- URL hash keeps the place: `#new` or `#rec=<id>&step=<n>`. Esc goes back to `/` (your recordings)
   (not while typing or in full screen).
 
 ## Main JS pieces (onboard.js)

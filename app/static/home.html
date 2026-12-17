@@ -4,76 +4,41 @@
 <meta charset="utf-8">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MueKru</title>
+<title>MueKru: your recordings</title>
 <link rel="stylesheet" href="/static/fonts.css">
-<link rel="stylesheet" href="/static/home.css">
+<link rel="stylesheet" href="/static/onboard.css">
 </head>
 <body>
-  <header class="bar">
+  <header class="bar bar-min">
     <a class="brand" href="/"><b>MueKru</b> <span lang="th">มือครู</span></a>
-    <span class="local"><i></i>Runs on this laptop</span>
-    <a class="pill ghost" href="/lesson">Open the lesson</a>
+    <span class="conn" id="conn" hidden>The app is not answering</span>
+    <p class="bar-title">Your recordings</p>
+    <div class="bar-actions">
+      <a class="pill ghost" href="/lesson">Open the demo</a>
+      <a class="pill ghost" href="/accounts">Trainee sessions</a>
+    </div>
+    <div class="hosts" title="Built at the AI and Robotics Hackathon 2026, hosted by Bangkok Bank and the MIT Media Lab">
+      <span class="hosts-k">Hosted by</span>
+      <img class="host-bbl" src="/static/brand/bangkok-bank.png" alt="Bangkok Bank">
+      <i class="host-sep" aria-hidden="true"></i>
+      <img class="host-ml" src="/static/brand/mit-media-lab.svg" alt="MIT Media Lab">
+    </div>
   </header>
 
-  <main id="app">
-    <section class="gate" id="gate">
-      <p class="kicker">MueKru</p>
-      <h1>I am…</h1>
-      <div class="choices">
-        <button class="choice" type="button" id="pick-trainer">
-          <b>a trainer</b>
-          <span>Create a training session.</span>
-        </button>
-        <button class="choice" type="button" id="pick-trainee">
-          <b>a trainee</b>
-          <span>Attend a session a trainer made.</span>
-        </button>
+  <main class="wrap hub-wrap">
+    <header class="hub-head">
+      <p class="eyebrow"><b>Trainer</b> <span>Work videos on this laptop</span></p>
+      <h1>Your recordings</h1>
+      <p class="lede">Pick a recording to continue the six steps, or add a new work video.</p>
+      <div class="row" style="margin-top: 18px">
+        <a class="btn" id="btn-new" href="/onboard#new">Add a recording</a>
       </div>
-    </section>
-
-    <section class="panel" id="accounts" hidden>
-      <button class="back" type="button" id="accounts-back">I am…</button>
-      <h1 id="accounts-title">Accounts</h1>
-      <p class="lede" id="accounts-lede"></p>
-      <form class="add" id="add-form">
-        <label class="field">
-          <span>Name</span>
-          <input id="add-name" name="name" maxlength="60" autocomplete="name" required>
-        </label>
-        <button class="btn" type="submit">Add</button>
-      </form>
-      <p class="err" id="accounts-err"></p>
-      <ul class="people" id="people"></ul>
-    </section>
-
-    <section class="panel" id="desk" hidden>
-      <div class="desk-head">
-        <button class="back" type="button" id="desk-back">Accounts</button>
-        <div>
-          <p class="kicker" id="desk-role"></p>
-          <h1 id="desk-name"></h1>
-        </div>
-      </div>
-
-      <div id="trainer-desk" hidden>
-        <div class="card">
-          <h2>New training session</h2>
-          <p class="lede">This opens Add a recording, where you build the session.</p>
-          <a class="btn" id="btn-new-session" href="/onboard">Create session</a>
-          <p class="err" id="session-err"></p>
-        </div>
-        <h2 class="list-title">Sessions you created</h2>
-        <ul class="sessions" id="trainer-sessions"></ul>
-      </div>
-
-      <div id="trainee-desk" hidden>
-        <h2>Training sessions</h2>
-        <p class="lede">Choose a session a trainer created.</p>
-        <ul class="sessions" id="trainee-sessions"></ul>
-        <p class="err" id="attend-err"></p>
-      </div>
-    </section>
+    </header>
+    <p class="err" id="list-err"></p>
+    <div class="rec-list hub-list" id="rec-list" aria-live="polite"></div>
+    <p class="free" id="free"></p>
   </main>
+
 <script src="/static/home.js"></script>
 </body>
 </html>

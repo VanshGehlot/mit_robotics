@@ -317,7 +317,7 @@ async function main() {
   // Esc goes back to the demo
   await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-  await page.waitFor(`location.pathname === "/lesson"`, 8000, "Esc back to the demo");
+  await page.waitFor(`location.pathname === "/"`, 8000, "Esc back to your recordings");
   ok("Esc returns to the demo", true);
 
   const outside = page.requests.filter((u) => !u.startsWith(BASE) && !u.startsWith("blob:") && !u.startsWith("data:") && u !== "about:blank");

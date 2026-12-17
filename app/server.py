@@ -1776,6 +1776,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_file(f)
             if path == "/api/accounts":
                 return self.send_json(accounts.overview())
+            if path in ("/accounts", "/accounts.html"):
+                return self.send_file(STATIC_DIR / "accounts.html")
             if path in ("/", "/index.html"):
                 return self.send_file(STATIC_DIR / "home.html")
             if path == "/lesson":

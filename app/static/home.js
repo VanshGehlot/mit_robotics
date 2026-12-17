@@ -1,231 +1,122 @@
 "use strict";
-/* I am a trainer, or I am a trainee. Accounts and sessions stay on this laptop. */
+/* Trainer hub: list recordings on this laptop, open Add a recording. */
 (() => {
   const $ = (id) => document.getElementById(id);
-  const state = { data: null, role: null, account: null };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const pct = (x) => `${Math.round((isFinite(x) ? x : 0) * 100)}%`;
 
-  async function api(method, path, body) {
-    const opts = { method, headers: {} };
-    if (body !== undefined) {
-      opts.headers["Content-Type"] = "application/json";
-      opts.body = JSON.stringify(body);
+  function fmtBytes(b) {
+    if (!isFinite(b)) return "";
+    if (b >= 1e9) return `${(b / 1e9).toFixed(1)} GB`;
+    if (b >= 1e6) return `${Math.round(b / 1e6)} MB`;
+    return `${Math.max(1, Math.round(b / 1e3))} KB`;
+  }
+
+  function h(tag, props, ...kids) {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k === "class") e.className = v;
+      else if (k === "text") e.textContent = v;
+      else if (k.startsWith("on") && typeof v === "function") e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v);
     }
-    const r = await fetch(path, opts);
-    let d = null;
-    try { d = await r.json(); } catch (e) { d = null; }
-    if (!r.ok) throw new Error((d && d.error) || "The app did not answer");
-    return d;
+    for (const kid of kids.flat()) {
+      if (kid == null || kid === false) continue;
+      e.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+    }
+    return e;
   }
 
-  function roleName(role) {
-    return role === "trainer" ? "trainer" : "trainee";
+  const JOB_LABEL = {
+    preview: "Making a preview", clip: "Preparing the video", hands: "Finding trainer hands",
+    draft: "Drafting steps with AI on this laptop",
+  };
+
+  const STEPS = [
+    { n: 1, done: (r) => !!(r.ready && r.ready.clip) && !!(r.title || "").trim() },
+    { n: 2, done: (r) => !!(r.ready && r.ready.hands) },
+    { n: 3, done: (r) => !!(r.ready && r.ready.steps && r.ready.steps_total > 0 && r.ready.approved === r.ready.steps_total) },
+    { n: 4, done: (r) => !!(r.consent_confirmed && r.checks && r.checks.owned && r.checks.no_private) },
+    { n: 5, done: (r) => !!((r.ready || {}).can_activate || r.active) },
+    { n: 6, done: (r) => !!r.active },
+  ];
+
+  function firstNeeded(r) {
+    const last = STEPS.length;
+    const st = STEPS.find((s) => s.n < last && !s.done(r));
+    return st ? st.n : last;
   }
 
-  function accountsOf(role) {
-    return ((state.data && state.data.accounts) || []).filter((a) => a.role === role);
+  function statusLine(r) {
+    const j = r.job;
+    if (j && j.state === "running") return `${JOB_LABEL[j.kind] || "Working"}${j.progress != null ? ` ${pct(j.progress)}` : ""}`;
+    const rd = r.ready || {};
+    if (!rd.clip) return r.upload || r.is_original ? "Video added" : "Needs a video";
+    if (!rd.consent) return "Needs consent";
+    if (!rd.steps) return "Needs steps";
+    if (rd.steps_total && rd.approved < rd.steps_total) return `Steps approved: ${rd.approved} of ${rd.steps_total}`;
+    if (!rd.owned || !rd.no_private) return "Needs the two checks";
+    if (rd.can_activate) return r.active ? "Ready" : "Ready to use";
+    return (rd.why_not && rd.why_not[0]) || "In progress";
   }
 
-  function show(which) {
-    $("gate").hidden = which !== "gate";
-    $("accounts").hidden = which !== "accounts";
-    $("desk").hidden = which !== "desk";
+  function openRec(r) {
+    const step = firstNeeded(r);
+    location.href = `/onboard#rec=${encodeURIComponent(r.id)}&step=${step}`;
+  }
+
+  let list = null;
+  let listKey = "";
+
+  function renderList() {
+    const box = $("rec-list");
+    const recs = (list && list.recordings) || [];
+    const key = JSON.stringify(recs.map((r) => [r.id, r.title, r.poster_url, r.active, statusLine(r), r.job && r.job.state]));
+    if (key === listKey) return;
+    listKey = key;
+    box.textContent = "";
+    if (!recs.length) {
+      box.append(h("p", { class: "hub-empty", text: "No recordings yet. Add a work video to get started." }));
+      return;
+    }
+    for (const r of recs) {
+      const busy = r.job && r.job.state === "running";
+      box.append(h("button", {
+        class: "rec-card", type: "button", "data-id": r.id,
+        onclick: () => openRec(r),
+      },
+      r.poster_url ? h("img", { class: "thumb", src: r.poster_url, alt: "" }) : h("div", { class: "thumb" }),
+      h("div", { class: "rec-text" },
+        h("div", { class: "rec-name", text: r.is_original ? "Demo recording" : (r.title || "Untitled") }),
+        h("div", { class: `rec-status${busy ? " busy" : ""}`, text: statusLine(r) }),
+        r.active ? h("span", { class: "rec-active", text: "In the demo" }) : null)));
+    }
   }
 
   async function refresh() {
-    state.data = await api("GET", "/api/accounts");
-    if (state.account) {
-      state.account = (state.data.accounts || []).find((a) => a.id === state.account.id) || null;
-      if (!state.account) {
-        show("gate");
-        return;
-      }
-      state.role = state.account.role;
-    }
-    if (!$("desk").hidden) renderDesk();
-    if (!$("accounts").hidden) renderAccounts();
+    const r = await fetch("/api/rec");
+    let d = null;
+    try { d = await r.json(); } catch (e) { d = null; }
+    if (!r.ok) throw new Error((d && d.error) || "The app did not answer");
+    list = d;
+    const conn = $("conn");
+    if (conn) conn.hidden = true;
+    renderList();
+    const freeEl = $("free");
+    if (freeEl && list.free_bytes) freeEl.textContent = `${fmtBytes(list.free_bytes)} free on this laptop.`;
   }
 
-  function renderAccounts() {
-    const role = state.role;
-    $("accounts-title").textContent = role === "trainer" ? "Trainer accounts" : "Trainee accounts";
-    $("accounts-lede").textContent = role === "trainer"
-      ? "Add yourself, then create a training session."
-      : "Add yourself, then attend a session.";
-    const list = $("people");
-    list.textContent = "";
-    const people = accountsOf(role);
-    if (!people.length) {
-      list.append(el("li", { class: "empty" }, "No one yet. Add a name."));
-      return;
-    }
-    for (const a of people) {
-      const open = el("button", { class: "btn small", type: "button" }, "Continue");
-      const del = el("button", { class: "btn small danger", type: "button" }, "Remove");
-      open.addEventListener("click", () => enter(a));
-      twoClick(del, async () => {
-        await api("POST", "/api/accounts/delete", { id: a.id });
-        await refresh();
-      });
-      list.append(el("li", {},
-        el("div", { class: "who" }, el("b", { text: a.name }), el("span", { text: roleName(role) })),
-        el("div", { class: "row" }, open, del)));
-    }
-  }
-
-  function renderSessions(into, sessions, mine) {
-    into.textContent = "";
-    if (!sessions.length) {
-      into.append(el("li", { class: "empty" }, mine
-        ? "None yet. Create one above."
-        : "No session yet. A trainer creates one, and it shows up here."));
-      return;
-    }
-    for (const s of sessions) {
-      const n = (s.attendees || []).length;
-      const meta = [
-        s.trainer_name ? `Trainer ${s.trainer_name}` : "",
-        s.recording_title || "The lesson that is open now",
-        n === 1 ? "1 trainee" : `${n} trainees`,
-      ].filter(Boolean).join(" · ");
-      const actions = el("div", { class: "row" });
-      if (mine) {
-        const open = el("button", { class: "btn small ghost", type: "button" }, "Continue");
-        const del = el("button", { class: "btn small danger", type: "button" }, "Remove");
-        open.addEventListener("click", () => {
-          location.href = s.recording_id
-            ? `/onboard#rec=${encodeURIComponent(s.recording_id)}&step=1`
-            : "/onboard";
-        });
-        twoClick(del, async () => {
-          await api("POST", "/api/sessions/delete", { id: s.id, trainer_id: state.account.id });
-          await refresh();
-        });
-        actions.append(open, del);
-      } else {
-        const gone = (s.attendees || []).some((p) => p.id === state.account.id);
-        const go = el("button", { class: "btn small", type: "button" }, gone ? "Attend again" : "Attend");
-        go.addEventListener("click", () => attend(s, go));
-        actions.append(go);
-      }
-      into.append(el("li", {},
-        el("div", { class: "sess" }, el("b", { text: s.title }), el("span", { text: meta })),
-        actions));
-    }
-  }
-
-  function renderDesk() {
-    const a = state.account;
-    $("desk-role").textContent = roleName(a.role);
-    $("desk-name").textContent = a.name;
-    $("trainer-desk").hidden = a.role !== "trainer";
-    $("trainee-desk").hidden = a.role !== "trainee";
-    if (a.role === "trainer") {
-      const mine = (state.data.sessions || []).filter((s) => s.trainer_id === a.id);
-      renderSessions($("trainer-sessions"), mine, true);
-    } else {
-      renderSessions($("trainee-sessions"), state.data.sessions || [], false);
-    }
-  }
-
-  function enter(account) {
-    state.account = account;
-    state.role = account.role;
-    $("accounts-err").textContent = "";
-    $("session-err").textContent = "";
-    $("attend-err").textContent = "";
-    show("desk");
-    renderDesk();
-  }
-
-  async function attend(session, button) {
-    $("attend-err").textContent = "";
-    button.disabled = true;
-    try {
-      await api("POST", "/api/sessions/attend", { session_id: session.id, trainee_id: state.account.id });
-      if (session.recording_id) await api("POST", `/api/rec/${encodeURIComponent(session.recording_id)}/activate`, {});
-      await api("POST", "/api/screen", { screen: 3 });
-      location.href = "/lesson";
-    } catch (e) {
-      button.disabled = false;
-      $("attend-err").textContent = e.message;
-      try { await refresh(); } catch (err) { /* the message above stays */ }
-    }
-  }
-
-  function twoClick(button, action) {
-    const label = button.textContent;
-    button.addEventListener("click", async () => {
-      if (button.dataset.sure !== "1") {
-        button.dataset.sure = "1";
-        button.textContent = "Remove for good?";
-        setTimeout(() => { button.dataset.sure = ""; button.textContent = label; }, 4000);
-        return;
-      }
-      button.disabled = true;
-      try { await action(); }
+  async function pollLoop() {
+    for (;;) {
+      try { await refresh(); $("list-err").textContent = ""; }
       catch (e) {
-        button.disabled = false;
-        const box = $("desk").hidden ? $("accounts-err") : $("session-err");
-        box.textContent = e.message;
+        if ($("conn")) $("conn").hidden = false;
+        $("list-err").textContent = e.message;
       }
-    });
+      await sleep(2000);
+    }
   }
 
-  function el(tag, attrs, ...kids) {
-    const node = document.createElement(tag);
-    for (const [k, v] of Object.entries(attrs || {})) {
-      if (k === "text") node.textContent = v;
-      else if (k === "class") node.className = v;
-      else node.setAttribute(k, v);
-    }
-    for (const kid of kids) if (kid) node.append(kid);
-    return node;
-  }
-
-  $("pick-trainer").addEventListener("click", () => openRole("trainer"));
-  $("pick-trainee").addEventListener("click", () => openRole("trainee"));
-  $("accounts-back").addEventListener("click", () => { state.role = null; show("gate"); });
-  $("desk-back").addEventListener("click", () => {
-    state.account = null;
-    show("accounts");
-    renderAccounts();
-  });
-  $("add-form").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    $("accounts-err").textContent = "";
-    const name = $("add-name").value;
-    try {
-      const account = await api("POST", "/api/accounts", { name, role: state.role });
-      $("add-name").value = "";
-      await refresh();
-      enter(account);
-    } catch (err) {
-      $("accounts-err").textContent = err.message;
-    }
-  });
-  $("btn-new-session").addEventListener("click", () => {
-    try { sessionStorage.setItem("muekru.trainer", state.account.id); } catch (e) { /* storage blocked */ }
-  });
-
-  let picked = false;
-  async function openRole(role) {
-    picked = true;
-    if (!state.data) {
-      try { await refresh(); }
-      catch (e) { $("accounts-err").textContent = e.message; }
-    }
-    state.role = role;
-    state.account = null;
-    show("accounts");
-    renderAccounts();
-    $("add-name").focus();
-  }
-
-  refresh().then(() => { if (!picked) show("gate"); }).catch((e) => {
-    show("gate");
-    const note = document.createElement("p");
-    note.className = "err";
-    note.textContent = e.message;
-    $("gate").append(note);
-  });
+  pollLoop();
 })();

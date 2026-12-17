@@ -1852,7 +1852,7 @@ class RecordingTests(unittest.TestCase):
         srv = self.start()
         status, home, _ = srv.get("/")
         self.assertEqual(status, 200)
-        self.assertIn(b"I am", home)
+        self.assertIn(b"Your recordings", home)
         self.assertIn(b"/onboard", home)
         status, lesson, _ = srv.get("/lesson")
         self.assertEqual(status, 200)

@@ -391,7 +391,7 @@
     [13, 17], [17, 18], [18, 19], [19, 20],
     [0, 17],
   ];
-  const HAND_COLOURS = { left: "#c98a12", right: "#3f8f7c" };
+  const HAND_COLOURS = { left: "#f4b860", right: "#18a999" };
 
   function indexHandsPreview(d) {
     const byFrame = new Map();
@@ -483,13 +483,13 @@
     const bw = W / ps.length;
     for (let i = 0; i < ps.length; i++) {
       const v = Math.max(0, Math.min(1, Number(ps[i]) || 0));
-      g.fillStyle = v >= 0.85 ? "#3f8f7c" : v >= 0.3 ? "#c98a12" : "#d9dcd6";
+      g.fillStyle = v >= 0.85 ? "#18a999" : v >= 0.3 ? "#f4b860" : "#b0c4d4";
       const bh = Math.max(3, v * (H - 4));
       g.fillRect(i * bw + 0.5, H - bh, Math.max(1, bw - 1), bh);
     }
     if (video && video.duration) {
       const x = (video.currentTime / video.duration) * W;
-      g.fillStyle = "#16201c";
+      g.fillStyle = "#142b46";
       g.fillRect(Math.round(x) - 1, 0, 2, H);
     }
   }
@@ -900,7 +900,7 @@
       title.block);
     const limits = h("div", { class: "drop-limits" });
     const drop = h("div", { class: "drop", tabindex: "0", role: "button", "aria-label": "Choose a work video", id: "drop-video" },
-      svg(ICON.upload),
+      h("div", { class: "drop-icon" }, svg(ICON.upload)),
       h("div", { class: "drop-title", text: "Drop a work video here, or choose a file" }),
       h("div", { class: "drop-note", text: "Stays on this laptop. Nothing is sent anywhere." }),
       limits);
@@ -950,7 +950,9 @@
   function viewVideo(card, rec) {
     if (!rec) return viewUpload(card);
     const title = titleEditor(rec);
-    card.append(h("h2", { text: "Video" }), title.block);
+    card.append(h("h2", { text: "Video" }),
+      h("p", { class: "lede", text: "Check the title and the full clip before you continue." }),
+      title.block);
     const url = rec.source_url || rec.clip_url;
     if (url) card.append(player(url, { speed: false, fullscreen: false }).wrap);
     else card.append(h("p", { class: "meta", text: "Preparing the video." }));
@@ -967,7 +969,8 @@
     ["face", "Show his name and face"],
   ];
   function viewConsent(card, rec) {
-    card.append(h("h2", { text: "Consent" }));
+    card.append(h("h2", { text: "Consent" }),
+      h("p", { class: "lede", text: "Record what the trainer agreed to before the recording is shared." }));
     const saved = h("span", { class: "saved" });
     const err = h("p", { class: "err", id: "consent-err" });
     const on = h("input", { type: "date", id: "c-on" });
@@ -982,7 +985,7 @@
       tris[key] = tri;
       qs.append(h("div", { class: "q" }, h("div", { class: "q-text", text }), tri));
     }
-    card.append(h("h3", { style: "margin-top: 18px", text: "What the trainner agreed to" }), qs);
+    card.append(h("h3", { class: "section-head", text: "What the trainner agreed to" }), qs);
 
     const owned = h("input", { type: "checkbox", id: "c-owned" });
     const priv = h("input", { type: "checkbox", id: "c-private" });
@@ -1051,7 +1054,8 @@
 
   // ---------------------------------------------------------------- 2 hands
   function viewHands(card, rec) {
-    card.append(h("h2", { text: "Hands detection" }));
+    card.append(h("h2", { text: "Hands detection" }),
+      h("p", { class: "lede", text: "We find the trainer’s hands on this laptop so the demo can follow them." }));
     const prog = progress();
     const err = h("p", { class: "err", id: "hands-err" });
     const result = h("p", { class: "result", id: "hands-result" });
@@ -1060,9 +1064,9 @@
     const covCanvas = h("canvas", { class: "cover-c", id: "hands-coverage" });
     const covWrap = h("div", { class: "cover" }, covCanvas,
       h("div", { class: "legend" },
-        h("span", {}, h("i", { style: "background: #3f8f7c" }), "Hands found"),
-        h("span", {}, h("i", { style: "background: #c98a12" }), "Some frames"),
-        h("span", {}, h("i", { style: "background: #d9dcd6" }), "Not found"),
+        h("span", {}, h("i", { class: "leg-teal" }), "Hands found"),
+        h("span", {}, h("i", { class: "leg-gold" }), "Some frames"),
+        h("span", {}, h("i", { class: "leg-muted" }), "Not found"),
         h("span", { class: "cover-note", text: "One bar per second of the clip." })));
     if (rec.clip_url) {
       pl = player(rec.clip_url, { speed: false, fullscreen: false, overlay: true });
@@ -1152,7 +1156,8 @@
   }
 
   function viewSteps(card, rec) {
-    card.append(h("h2", { text: "Steps" }));
+    card.append(h("h2", { text: "Steps" }),
+      h("p", { class: "lede", text: "Draft steps with AI, then review and approve each one for learners." }));
 
     const draftResult = h("p", { class: "result", id: "draft-result" });
     const dprog = progress();
@@ -1469,7 +1474,8 @@
     if (src === "local") return { text: "Drafted on this laptop", class: "badge" };
     return { text: "Draft", class: "badge" };
   }
-  function lessonReviewCard(step) {
+  function lessonReviewCard(step, opts) {
+    const onApprove = opts && opts.onApprove;
     const card = h("div", {
       class: `rv${step.reviewed ? " approved" : ""}`,
       "data-id": String(step.id),
@@ -1493,8 +1499,18 @@
     text.append(tr);
     main.append(text);
     main.append(h("span", { class: "rv-time", text: `${fmtLen(step.start)} to ${fmtLen(step.end)}` }));
-    const approve = h("button", { class: "rv-approve", type: "button", disabled: true, tabIndex: -1 });
+    const approve = h("button", {
+      class: "rv-approve", type: "button",
+      disabled: !onApprove,
+      tabIndex: onApprove ? 0 : -1,
+    });
     approve.append(svg(ICON.check), h("span", { text: step.reviewed ? "Approved" : "Approve" }));
+    if (onApprove) {
+      approve.addEventListener("click", (e) => {
+        e.stopPropagation();
+        onApprove(step, card, approve);
+      });
+    }
     main.append(h("div", { class: "rv-actions" }, approve));
     card.append(main);
     return card;
@@ -1543,8 +1559,10 @@
       h("div", { class: "s2-right" },
         h("div", { class: "s2-head" },
           h("span", { class: badge.class, text: badge.text }),
-          h("span", { class: "s2-hint", text: "Approve steps on the Steps step. Here you preview the lesson." })),
+          h("span", { class: "s2-hint", text: "Click a step to play it, then Approve when it is right." })),
         list));
+    const reviewErr = h("p", { class: "err", id: "review-err" });
+    shell.querySelector(".s2-right").prepend(reviewErr);
     card.append(shell);
 
     const readyItems = [
@@ -1567,6 +1585,24 @@
 
     let selected = null;
     let playUntil = null;
+    let approveBusy = false;
+
+    async function toggleStepApprove(step) {
+      if (approveBusy || !S.rec || !S.rec.id) return;
+      const stepsCopy = clone(S.rec.steps || []);
+      const s = stepsCopy.find((x) => Number(x.id) === Number(step.id));
+      if (!s) return;
+      s.reviewed = !s.reviewed;
+      approveBusy = true;
+      reviewErr.textContent = "";
+      try {
+        mergeRec(await api("PUT", `/api/rec/${encodeURIComponent(S.rec.id)}/steps`, { steps: stepsCopy }));
+      } catch (e) {
+        reviewErr.textContent = e.message;
+      } finally {
+        approveBusy = false;
+      }
+    }
 
     function paintMeter() {
       const rows = list.querySelectorAll(".rv");
@@ -1587,7 +1623,8 @@
     function buildTimeline(D) {
       tlSegs.textContent = "";
       if (!D) return;
-      for (const s of steps) {
+      const liveSteps = (S.rec && S.rec.id === rec.id ? S.rec.steps : steps) || [];
+      for (const s of liveSteps) {
         const seg = h("button", {
           class: "tl-seg", type: "button", "data-id": String(s.id),
           text: String(s.id),
@@ -1622,9 +1659,13 @@
 
     function renderSteps() {
       list.textContent = "";
-      for (const s of steps) {
-        const cardEl = lessonReviewCard(s);
-        cardEl.querySelector(".rv-main").addEventListener("click", () => selectStep(s.id, true));
+      const liveSteps = (S.rec && S.rec.id === rec.id ? S.rec.steps : steps) || [];
+      for (const s of liveSteps) {
+        const cardEl = lessonReviewCard(s, { onApprove: toggleStepApprove });
+        cardEl.querySelector(".rv-main").addEventListener("click", (e) => {
+          if (e.target.closest(".rv-approve")) return;
+          selectStep(s.id, true);
+        });
         list.append(cardEl);
       }
       if (!steps.length) list.append(h("p", { class: "why", text: "No steps yet. Finish the Steps step first." }));
@@ -1647,7 +1688,12 @@
     video.addEventListener("pause", () => playBtn.classList.remove("playing"));
 
     renderSteps();
-    return {};
+    return {
+      update(r) {
+        if (r.id !== rec.id) return;
+        renderSteps();
+      },
+    };
   }
   viewReview.shape = (rec) => (rec ? JSON.stringify([rec.ready, rec.steps, rec.draft_source, rec.clip_url]) : "");
 
@@ -1714,13 +1760,6 @@
   // ---------------------------------------------------------------- page wiring
   const btnNew = $("btn-new");
   if (btnNew) btnNew.addEventListener("click", () => select(null, 1));
-  document.querySelectorAll(".screens a[data-screen]").forEach((a) => a.addEventListener("click", async (e) => {
-    e.preventDefault();
-    try {
-      await fetch("/api/screen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ screen: Number(a.dataset.screen) }) });
-    } catch (err) { /* the app opens on its current screen */ }
-    location.href = "/lesson";
-  }));
   $("btn-back").addEventListener("click", () => go(S.step - 1));
   $("btn-next").addEventListener("click", () => go(S.step + 1));
   $("file-video").addEventListener("change", (e) => {
@@ -1735,7 +1774,7 @@
     if (e.key !== "Escape" || document.fullscreenElement) return;
     const t = e.target;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) { t.blur(); return; }
-    location.href = "/lesson";
+    location.href = "/";
   });
   window.addEventListener("beforeunload", (e) => {
     if (S.stepsDirty || S.uploading) { e.preventDefault(); e.returnValue = ""; }
