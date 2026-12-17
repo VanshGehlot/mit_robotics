@@ -17,11 +17,9 @@
       <button data-screen="1"><b>1</b>Recording</button>
       <button data-screen="2"><b>2</b>Review</button>
       <button data-screen="3"><b>3</b>Learn</button>
-      <a class="rail-link" href="/static/lab.html"><b>4</b>Robot lab</a>
+      <a class="rail-link" id="rail-lab" href="/static/lab.html"><b>4</b>Robot lab</a>
       <button data-screen="4"><b>5</b>Worker</button>
       <button data-screen="5"><b>6</b>Thanks</button>
-      <a class="rail-link rail-start" href="/static/start.html" title="A guided tour of the whole system">Start here</a>
-      <a class="rail-link rail-test" href="/static/testrun.html" title="Test one learner, step by step">Test a learner</a>
     </nav>
     <div class="tags">
       <span class="tag warn" id="tag-offline" hidden>Server not answering</span>
@@ -30,6 +28,10 @@
       <span class="tag sim" id="tag-sim" hidden>Simulated consent</span>
       <span class="tag" id="tag-rehearsal" hidden>Rehearsal</span>
       <span class="tag" id="tag-saved" hidden>Saved run</span>
+    </div>
+    <div class="nav-cta">
+      <a class="cta cta-ghost" href="/static/start.html" title="A guided tour of the whole system">Start here</a>
+      <a class="cta cta-main" href="/static/testrun.html" title="Test one learner, step by step">Test a learner<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg></a>
     </div>
     <div class="hosts" title="Built at the AI and Robotics Hackathon 2026, hosted by Bangkok Bank and the MIT Media Lab">
       <span class="hosts-k">Hosted by</span>
@@ -60,10 +62,13 @@
           <div class="spec" id="s1-spec"></div>
         </div>
         <div class="s1-side">
+          <div class="s1-intro">
           <div class="kicker">A skilled worker records a job once</div>
           <h1 class="hero">One recording.<br><span>Two students.</span></h1>
           <p class="lede">He decides who may learn from it.</p>
 
+          </div>
+          <div class="s1-perms">
           <div class="perm" id="perm-lesson">
             <div class="perm-icon person" aria-hidden="true">
               <svg viewBox="0 0 48 48"><circle cx="24" cy="15" r="8"/><path d="M8 42c1.5-9 8-14 16-14s14.5 5 16 14"/></svg>
@@ -89,9 +94,12 @@
             <button class="switch" id="sw-robot" role="switch" aria-checked="false" aria-label="Teach robots"><span class="knob"></span></button>
           </div>
 
+          </div>
+          <div class="s1-extra">
           <p class="consent-line" id="consent-note"></p>
           <a class="add-rec" href="/onboard">Add a recording</a>
           <p class="event-line">Built at the AI and Robotics Hackathon 2026, Bangkok. Future of Work track.</p>
+          </div>
         </div>
       </div>
     </section>

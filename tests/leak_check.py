@@ -73,9 +73,7 @@ def check_port(port: int, media: Path | None) -> int:
     status, raw, _ = get(port, "/api/rec")
     rec_ids = [r.get("id") for r in (json.loads(raw).get("recordings") or [])] if status == 200 else []
     for rid in rec_ids:
-        routes += [f"/api/rec/{rid}", f"/api/rec/{rid}/hands", f"/api/table/video?rec={rid}"]
-    trainer_preview = [f"/api/rec/{rid}/hands/preview" for rid in rec_ids]
-    routes += trainer_preview
+        routes += [f"/api/rec/{rid}", f"/api/rec/{rid}/hands", f"/api/rec/{rid}/hands/outline", f"/api/table/video?rec={rid}"]
     for lang in [lang.get("code") for lang in st.get("languages") or []][:7]:
         routes.append(f"/api/voice?lang={lang}&step=1")
     if media and media.is_dir():
@@ -116,13 +114,10 @@ def check_port(port: int, media: Path | None) -> int:
                 hits = []
             if hits:
                 problem = f"hand coordinates: {hits[0]}" + (f" and {len(hits) - 1} more" if len(hits) > 1 else "")
-        preview_route = path.endswith("/hands/preview")
-        if preview_route:
-            problem = ""
         if problem:
             leaks += 1
         what = "json" if "json" in kind else (kind.split(";")[0] or "-")
-        note = "trainer onboard overlay" if preview_route else ""
+        note = ""
         if "json" in kind and status >= 400:
             try:
                 note = json.loads(body).get("error", "")

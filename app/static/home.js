@@ -29,17 +29,20 @@
   }
 
   const JOB_LABEL = {
-    preview: "Making a preview", clip: "Preparing the video", hands: "Finding trainer hands",
-    draft: "Drafting steps with AI on this laptop",
+    preview: "Making a preview", clip: "Preparing the video", hands: "Finding his hands",
+    draft: "Drafting the steps",
   };
 
+  // The same 8 steps, in the same order, as Add a recording (onboard.js STEPS).
   const STEPS = [
     { n: 1, done: (r) => !!(r.ready && r.ready.clip) && !!(r.title || "").trim() },
-    { n: 2, done: (r) => !!(r.ready && r.ready.hands) },
-    { n: 3, done: (r) => !!(r.ready && r.ready.steps && r.ready.steps_total > 0 && r.ready.approved === r.ready.steps_total) },
-    { n: 4, done: (r) => !!(r.consent_confirmed && r.checks && r.checks.owned && r.checks.no_private) },
-    { n: 5, done: (r) => !!((r.ready || {}).can_activate || r.active) },
-    { n: 6, done: (r) => !!r.active },
+    { n: 2, done: (r) => !!(r.consent_confirmed && r.checks && r.checks.owned && r.checks.no_private) },
+    { n: 3, done: (r) => !!(r.ready && r.ready.hands) },
+    { n: 4, done: (r) => !!(r.ready && r.ready.languages) },
+    { n: 5, done: (r) => !!(r.ready && r.ready.steps && r.ready.steps_total > 0) },
+    { n: 6, done: (r) => !!(r.ready && r.ready.steps && r.ready.steps_total > 0 && r.ready.approved === r.ready.steps_total) },
+    { n: 7, done: (r) => !!((r.ready || {}).can_activate || r.active) },
+    { n: 8, done: (r) => !!r.active },
   ];
 
   function firstNeeded(r) {
@@ -54,11 +57,19 @@
     const rd = r.ready || {};
     if (!rd.clip) return r.upload || r.is_original ? "Video added" : "Needs a video";
     if (!rd.consent) return "Needs consent";
+    if (!rd.hands) return "Needs hand tracking";
+    if (!rd.languages) return "Needs languages";
     if (!rd.steps) return "Needs steps";
     if (rd.steps_total && rd.approved < rd.steps_total) return `Steps approved: ${rd.approved} of ${rd.steps_total}`;
     if (!rd.owned || !rd.no_private) return "Needs the two checks";
     if (rd.can_activate) return r.active ? "Ready" : "Ready to use";
     return (rd.why_not && rd.why_not[0]) || "In progress";
+  }
+
+  // His video with hand pose, captions and narration: the thumbnail or "Watch" opens it.
+  const canWatch = (r) => !!(r.ready && r.ready.clip && r.ready.steps_total > 0);
+  function watchRec(r) {
+    location.href = `/static/watch.html#rec=${encodeURIComponent(r.id)}`;
   }
 
   function openRec(r) {
@@ -72,7 +83,7 @@
   function renderList() {
     const box = $("rec-list");
     const recs = (list && list.recordings) || [];
-    const key = JSON.stringify(recs.map((r) => [r.id, r.title, r.poster_url, r.active, statusLine(r), r.job && r.job.state]));
+    const key = JSON.stringify(recs.map((r) => [r.id, r.title, r.poster_url, r.active, statusLine(r), r.job && r.job.state, canWatch(r)]));
     if (key === listKey) return;
     listKey = key;
     box.textContent = "";
@@ -84,12 +95,17 @@
       const busy = r.job && r.job.state === "running";
       box.append(h("button", {
         class: "rec-card", type: "button", "data-id": r.id,
-        onclick: () => openRec(r),
+        onclick: (e) => {
+          const t = e.target;
+          const watch = canWatch(r) && t && t.closest && (t.classList.contains("thumb") || t.closest(".rec-watch"));
+          return watch ? watchRec(r) : openRec(r);
+        },
       },
       r.poster_url ? h("img", { class: "thumb", src: r.poster_url, alt: "" }) : h("div", { class: "thumb" }),
       h("div", { class: "rec-text" },
         h("div", { class: "rec-name", text: r.is_original ? "Demo recording" : (r.title || "Untitled") }),
         h("div", { class: `rec-status${busy ? " busy" : ""}`, text: statusLine(r) }),
+        canWatch(r) ? h("span", { class: "rec-watch", title: "His video with hand pose, captions and narration" }, "Watch with narration") : null,
         r.active ? h("span", { class: "rec-active", text: "In the demo" }) : null)));
     }
   }

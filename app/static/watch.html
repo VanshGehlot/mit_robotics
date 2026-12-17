@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MueKru: watch a recording</title>
+<link rel="stylesheet" href="/static/fonts.css">
+<link rel="stylesheet" href="/static/onboard.css">
+<link rel="stylesheet" href="/static/watch.css">
+</head>
+<body class="watch">
+<div id="canvas">
+  <header class="bar bar-min">
+    <a class="brand" href="/"><b>MueKru</b> <span lang="th">มือครู</span></a>
+    <span class="conn" id="conn" hidden>The app is not answering</span>
+    <p class="bar-title" id="bar-title">Watch a recording</p>
+    <div class="bar-actions">
+      <a class="pill ghost" href="/">Your recordings</a>
+      <a class="pill ghost" id="link-setup" href="/onboard">Continue setup</a>
+    </div>
+    <div class="hosts" title="Built at the AI and Robotics Hackathon 2026, hosted by Bangkok Bank and the MIT Media Lab">
+      <span class="hosts-k">Hosted by</span>
+      <img class="host-bbl" src="/static/brand/bangkok-bank.png" alt="Bangkok Bank">
+      <i class="host-sep" aria-hidden="true"></i>
+      <img class="host-ml" src="/static/brand/mit-media-lab.svg" alt="MIT Media Lab">
+    </div>
+  </header>
+
+  <main class="w-wrap">
+    <section class="w-left">
+      <p class="eyebrow"><b>Trainer</b> <span id="w-kind">His work video, with his steps read aloud</span></p>
+      <h1 id="w-title">&nbsp;</h1>
+      <div class="w-stage" id="w-stage">
+        <video id="w-video" playsinline preload="metadata"></video>
+        <canvas class="w-overlay" id="w-overlay"></canvas>
+        <button class="w-start" id="w-start" type="button" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+          <span>Play with narration</span>
+        </button>
+        <p class="w-blocked" id="w-blocked" hidden></p>
+      </div>
+      <div class="w-progress" id="w-progress" aria-hidden="true"></div>
+      <div class="w-caption" id="w-caption">
+        <p class="w-cap-step" id="w-cap-step">&nbsp;</p>
+        <p class="w-cap-main" id="w-cap-main">&nbsp;</p>
+        <p class="w-cap-en" id="w-cap-en">&nbsp;</p>
+      </div>
+    </section>
+
+    <aside class="w-right">
+      <div class="box w-box">
+        <h2>Language</h2>
+        <div class="w-langs" id="w-langs"></div>
+        <p class="meta" id="w-lang-note">&nbsp;</p>
+      </div>
+      <div class="box w-box w-toggles">
+        <label class="w-toggle"><input type="checkbox" id="t-voice" checked><span><b>Narration</b> Each step is read aloud when it starts.</span></label>
+        <label class="w-toggle"><input type="checkbox" id="t-hands" checked><span><b>Hand pose</b> <i id="t-hands-note">His two hands, drawn over the video.</i></span></label>
+        <label class="w-toggle"><input type="checkbox" id="t-wait" checked><span><b>Wait for the voice</b> The video holds at the end of a step until the voice has finished.</span></label>
+      </div>
+      <div class="box w-box w-steps-box">
+        <h2>Steps <span id="w-steps-n"></span></h2>
+        <ol class="w-steps" id="w-steps"></ol>
+      </div>
+      <p class="meta w-foot">Everything here plays from this laptop. Nothing is sent.</p>
+    </aside>
+  </main>
+</div>
+
+  <audio id="w-audio" preload="auto"></audio>
+<script src="/static/watch.js"></script>
+</body>
+</html>

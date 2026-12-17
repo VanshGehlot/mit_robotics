@@ -12,8 +12,6 @@
 #                          VOICE_API_KEY in the environment). Never for the learner tests
 #   ./run.sh --tap         allow the optional teacher's tap (camera check of the part, wristband).
 #                          Needs an AI model key in the environment for the check. Off by default
-#   ./run.sh --serial      read the Wio Terminal over USB serial (firmware USE_SERIAL = true);
-#                          finds /dev/cu.usbmodem*. --serial=/dev/cu.usbmodemXXXX picks one
 #   ./run.sh --no-open     start without opening the browser
 #   ./run.sh --kiosk       stage mode: full screen Chrome window, voice plays
 #                          without a click, no translate pop up, screen stays awake
@@ -21,8 +19,8 @@ set -eu
 cd "$(dirname "$0")"
 
 PORT=8790
-HOST="${HOST:-0.0.0.0}"  # listen on the LAN so the Wi-Fi camera and Wio Terminal can reach the server
-URL="http://127.0.0.1:$PORT"
+BASE="http://127.0.0.1:$PORT"
+URL="$BASE/lesson"
 OPEN=1
 KIOSK=0
 SERVER_ARGS=""
@@ -34,12 +32,10 @@ for arg in "$@"; do
     --stage) SERVER_ARGS="$SERVER_ARGS --stage" ;;
     --coach) SERVER_ARGS="$SERVER_ARGS --coach" ;;
     --tap) SERVER_ARGS="$SERVER_ARGS --tap" ;;
-    --serial) SERVER_ARGS="$SERVER_ARGS --serial auto" ;;
     --stage=*) SERVER_ARGS="$SERVER_ARGS $arg" ;;
-    --serial=*) SERVER_ARGS="$SERVER_ARGS $arg" ;;
     --no-open) OPEN=0 ;;
     --kiosk) KIOSK=1 ;;
-    *) echo "Unknown option: $arg (use --rehearsal, --simulated, --stage, --coach, --tap, --serial, --no-open or --kiosk)"; exit 2 ;;
+    *) echo "Unknown option: $arg (use --rehearsal, --simulated, --stage, --coach, --tap, --no-open or --kiosk)"; exit 2 ;;
   esac
 done
 
@@ -56,20 +52,20 @@ open_page() {
   fi
 }
 
-if curl -fs "$URL/api/health" >/dev/null 2>&1; then
+if curl -fs "$BASE/api/health" >/dev/null 2>&1; then
   echo "MueKru is already running at $URL"
   [ "$OPEN" = 1 ] && open_page
   exit 0
 fi
 
 # shellcheck disable=SC2086
-"$PY" app/server.py --host "$HOST" --port "$PORT" $SERVER_ARGS &
+"$PY" app/server.py --port "$PORT" $SERVER_ARGS &
 PID=$!
 trap 'kill "$PID" 2>/dev/null; wait "$PID" 2>/dev/null; echo; echo "MueKru stopped."' INT TERM
 
 ready=0
 for _ in $(seq 1 100); do
-  if curl -fs "$URL/api/health" >/dev/null 2>&1; then ready=1; break; fi
+  if curl -fs "$BASE/api/health" >/dev/null 2>&1; then ready=1; break; fi
   if ! kill -0 "$PID" 2>/dev/null; then break; fi
   sleep 0.1
 done

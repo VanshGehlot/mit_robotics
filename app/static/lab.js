@@ -196,10 +196,17 @@
 
   // ---------------------------------------------------------------- stage
   let scale = 1;
+  // A very wide screen (the main stage is 3840 x 960) gets a wider stage, still
+  // 1080 tall; body.wide switches lab.css to its wide layout.
   function fit() {
-    scale = Math.min(innerWidth / 1920, innerHeight / 1080);
+    const ar = innerWidth / Math.max(1, innerHeight);
+    const wide = ar >= 2.4;
+    const W = wide ? Math.round(Math.min(4320, 1080 * ar)) : 1920;
+    document.body.classList.toggle("wide", wide);
+    stage.style.width = W + "px";
+    scale = Math.min(innerWidth / W, innerHeight / 1080);
     stage.style.transform = `scale(${scale})`;
-    stage.style.left = `${(innerWidth - 1920 * scale) / 2}px`;
+    stage.style.left = `${(innerWidth - W * scale) / 2}px`;
     stage.style.top = `${(innerHeight - 1080 * scale) / 2}px`;
     for (const c of [c3d, c2d, cch]) sizeCanvas(c);
     chartsDirty = true;

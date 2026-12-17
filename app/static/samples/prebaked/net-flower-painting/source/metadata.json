@@ -1,0 +1,112 @@
+{
+  "clip_id": "textile-net-flower-painting",
+  "title": "Painting flower centres on stretched net fabric",
+  "domain": "Textile painting",
+  "environment": "Courtyard, pink net fabric stretched low over a stone floor on bamboo poles",
+  "task": "Add red centres to painted flowers across a stretched net with a long fine brush, reloading from a cup held in the other hand",
+  "summary": "Seated beside a pink net stretched low over a stone floor, the artisan holds a cup of red paint in one hand and, with a long fine brush in the other, adds a red centre to each painted flower, reaching across the net and working around a bamboo frame pole, reloading the brush from the cup. Both hands in view nearly throughout; no one else in frame.",
+  "capture": {
+    "session": "S_20261105_073208",
+    "capture_date": "2026-11-05",
+    "country": "India",
+    "window_in_session_s": [
+      9673.5,
+      9733.5
+    ],
+    "session_frames": [
+      290205,
+      292004
+    ]
+  },
+  "video": {
+    "source_format": "3840x1200 side-by-side stereo, 1920x1200 per eye, H.265, 30 fps",
+    "exposure": "fixed, 10.02 ms (median per-frame exposure)",
+    "preview_encodes": [
+      "2560x800 H.264",
+      "1280x400 H.264"
+    ],
+    "frame_count": 1800,
+    "duration_s": 60.0
+  },
+  "sensors": {
+    "imu": {
+      "accel_hz": 501.5,
+      "gyro_hz": 501.5,
+      "accel_units": "g (\u00d79.80665 for m/s\u00b2)",
+      "gyro_units": "deg/s"
+    },
+    "magnetometer": {
+      "hz": 100.0,
+      "units": "raw counts"
+    },
+    "timebase": "camera, IMU and magnetometer share one hardware clock (pts_us)"
+  },
+  "sync": {
+    "lr_sync_median_us": 28.0,
+    "lr_sync_p99_us": 54,
+    "frame_interval_median_ms": 33.333,
+    "frame_interval_max_ms": 33.66,
+    "dropped_frames": 0,
+    "exposure_median_us": 10019.0
+  },
+  "calibration": {
+    "available": true,
+    "file": "calibration.yaml",
+    "format": "Kalibr camchain-imu",
+    "camera_model": "pinhole",
+    "distortion_model": "plumb_bob (radial-tangential)",
+    "baseline_mm": 59.65,
+    "hfov_deg": 112.3,
+    "vfov_deg": 85.8,
+    "timeshift_cam_imu_ms": 5.2,
+    "cam0": {
+      "fx": 644.243787,
+      "fy": 645.724362,
+      "cx": 940.668182,
+      "cy": 578.186581,
+      "distortion": [
+        0.06330846,
+        -0.05073323,
+        0.00058973,
+        0.00054054,
+        0.00752709
+      ],
+      "resolution": [
+        1920,
+        1200
+      ]
+    },
+    "cam1": {
+      "fx": 642.669405,
+      "fy": 644.284723,
+      "cx": 997.932178,
+      "cy": 576.8068,
+      "distortion": [
+        0.0613951,
+        -0.04791586,
+        -9.473e-05,
+        0.00041415,
+        0.00685059
+      ],
+      "resolution": [
+        1920,
+        1200
+      ]
+    }
+  },
+  "privacy": {
+    "method": "Apple Vision face detection on every frame of both eyes, detections reviewed by hand",
+    "frames_scanned": 3600,
+    "detections": 0,
+    "confirmed_faces": 0,
+    "blurred_frames": 0,
+    "note": "0 detector hits in 1800 frames of either eye; 1 fps review by eye shows only the operator."
+  },
+  "annotations": {
+    "method": "Model-assisted draft from 1 fps keyframes",
+    "boundary_precision_s": 0.5,
+    "qa_status": "pending_human_review",
+    "segment_count": 7
+  },
+  "license": "Evaluation sample. Commercial use requires a data license (see /data-license)."
+}

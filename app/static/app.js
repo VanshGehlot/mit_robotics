@@ -140,10 +140,19 @@
   let stageScale = 1;
 
   // ---------------------------------------------------------------- stage
+  // A very wide screen (the main stage is 3840 x 960) gets a wider stage, still
+  // 1080 tall, and body.wide switches the screens to their wide layouts.
+  let stageW = 1920;
   function fit() {
-    const s = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+    const ar = window.innerWidth / Math.max(1, window.innerHeight);
+    const wide = ar >= 2.4;
+    stageW = wide ? Math.round(Math.min(4320, 1080 * ar)) : 1920;
+    document.body.classList.toggle("wide", wide);
+    document.documentElement.style.setProperty("--stage-w", stageW + "px");
+    $("stage").style.width = stageW + "px";
+    const s = Math.min(window.innerWidth / stageW, window.innerHeight / 1080);
     stageScale = s;
-    const x = (window.innerWidth - 1920 * s) / 2;
+    const x = (window.innerWidth - stageW * s) / 2;
     const y = (window.innerHeight - 1080 * s) / 2;
     $("stage").style.transform = `translate(${x}px, ${y}px) scale(${s})`;
     sizeCanvas();
@@ -482,6 +491,8 @@
       b.classList.toggle("on", n === st.screen);
       b.classList.toggle("past", n < st.screen);
     });
+    const labTab = $("rail-lab");
+    if (labTab) labTab.classList.toggle("past", st.screen >= 4);  // the lab sits between Learn and Worker
 
     $("tag-placeholder").hidden = snap.draft_source !== "placeholder";
     $("tag-consent").hidden = snap.labels_consent.confirmed;
@@ -1779,7 +1790,7 @@
   // entered on the recording. Anything less reads "Consent not confirmed".
   function consentSigned() {
     if (!snap || !snap.labels_consent.confirmed) return false;
-    return !!(rec && rec.consent_confirmed);
+    return !!(rec && rec.worker && rec.worker.signed === true);
   }
   const ANSWER_ROWS = [
     ["people", "Teach people", "The lesson on screen 3"],
@@ -1808,14 +1819,15 @@
       row.append(txt, el("span", "ans-v", ANSWER_TEXT[v] || v));
       box.append(row);
     }
+    const signed = w.signed === true || w.signed === "yes";
     const bits = [];
+    if (w.collected_by) bits.push(`Asked by ${w.collected_by}`);
     if (w.collected_on) bits.push(w.collected_on);
-    $("w-signed").textContent = rec ? (bits.length ? bits.join(", ") : "Date not entered") : "";
+    $("w-signed").textContent = rec ? (bits.length ? bits.join(", ") : "Who asked: not entered") : "";
     const box2 = $("w-log");
     box2.textContent = "";
     if (rec) {
-      const ok = snap && snap.labels_consent.confirmed && rec.consent_confirmed;
-      box2.append(el("div", "lg-k", ok ? "Consent on file. Every change is logged:" : "Consent not confirmed. Every change is logged:"));
+      box2.append(el("div", "lg-k", signed ? "Signed form on file. Every change is logged:" : "Consent not confirmed. Every change is logged:"));
       const recent = log.slice(-3).reverse();
       if (!recent.length) box2.append(el("div", "lg", "No changes yet."));
       for (const x of recent) {

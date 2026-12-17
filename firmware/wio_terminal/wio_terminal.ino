@@ -1,34 +1,34 @@
-// Wio Terminal trainee display for MueKru.
+// Wio Terminal trainee display for MueKru (firmware 2).
 // Board: "Seeed Wio Terminal" (install the "Seeed SAMD Boards" package in Arduino IDE)
 //
-// Two ways to reach the admin panel, chosen by USE_SERIAL below:
+// The device joins the venue Wi-Fi (2.4 GHz only, WPA2) and polls
+//   GET http://<SERVER_HOST>:<SERVER_PORT>/api/device/wio/poll?id=wio-1&fw=2&rssi=..&uptime=..
+// every ~700 ms. The answer carries the step of the trainee this Wio is
+// assigned to (assigned from the trainer's /devices page), and the screen shows
+// the lesson title, Step n / total, the trainee and the step description.
 //
-//   USE_SERIAL = true   the USB cable. Every ~700 ms the sketch writes
-//                       POLL id=wio-1 uptime=..\n  and reads back
-//                       STATE {"assigned":true,"trainee":..,"action":..,"step":n,"total":m}\n
-//                       Start the server with --serial (auto-finds /dev/cu.usbmodem*).
-//                       No Wi-Fi is used, so WIFI_SSID / SERVER_HOST can stay wrong.
-//   USE_SERIAL = false  the venue Wi-Fi (2.4 GHz only, WPA2). GET
-//                       http://<SERVER_HOST>:8790/api/device/wio/poll?id=wio-1&rssi=..&uptime=..
+// New in firmware 2:
+//   * Messages. When the hand check or the trainer has something to say, the
+//     answer carries "alert", "alert_id" and "alert_level". The screen shows the
+//     line in a coloured band and the buzzer sounds once for each new message:
+//     level 2 (a problem) three short beeps, level 1 (a hint) two, level 3 (praise) one.
+//   * Two buttons, sent to the trainer with the next poll. They never tick a step.
+//       top left  (KEY C): "I need help"
+//       top right (KEY A): "Done, please check"
+//   * The Wi-Fi name, password and the laptop's address live in secrets.h, which
+//     is never put in the repository. Copy secrets.example.h to secrets.h first.
 //
-// The answer carries the step of the trainee this Wio is assigned to (assigned
-// from the trainer's /devices page), and the screen shows the action title,
-// Step n / total, the trainee and the step description.
-//
-// Open Serial Monitor at 115200 baud for verbose diagnostics.
+// Open Serial Monitor at 115200 baud for verbose Wi-Fi and HTTP diagnostics.
 
 #include <rpcWiFi.h>
 #include "TFT_eSPI.h"
 
-// ----- Configuration -----
-const bool USE_SERIAL = true;  // true: USB serial (server --serial); false: Wi-Fi
+// ----- Configuration: WIFI_SSID, WIFI_PASSWORD, SERVER_HOST, SERVER_PORT -----
+// Copy secrets.example.h to secrets.h and fill it in. secrets.h stays on your laptop.
+#include "secrets.h"
 
-const char* WIFI_SSID = "S25terical";
-const char* WIFI_PASSWORD = "N2a0t0t4";
-const char* SERVER_HOST = "10.223.16.234";  // LAN IP of the laptop running admin-panel
-
-const int SERVER_PORT = 8790;
 const char* DEVICE_ID = "wio-1";
+const int FIRMWARE = 2;
 
 const unsigned long POLL_INTERVAL_MS = 700;
 const unsigned long HTTP_TIMEOUT_MS = 3000;
@@ -40,9 +40,6 @@ TFT_eSPI tft = TFT_eSPI();
 unsigned long lastPoll = 0;
 unsigned long lastReconnectAttempt = 0;
 bool serverOnline = false;
-String lastHttpError = "";
-unsigned long lastDebugPrint = 0;
-const unsigned long DEBUG_INTERVAL_MS = 5000;  // how often to log a failed poll
 
 struct ScreenState {
   bool assigned = false;
@@ -52,10 +49,56 @@ struct ScreenState {
   String description;
   int step = 0;
   int total = 0;
+  String alert;        // a short line from the hand check or the trainer, "" when none
+  int alertId = 0;     // changes with every new line, so the buzzer sounds once
+  int alertLevel = 0;  // 1 hint, 2 problem, 3 praise
+  bool rehearsal = false;
 };
 
 ScreenState shown;
 bool hasShown = false;
+
+int lastBeepedAlert = 0;
+const char* pendingButton = "";   // "help" or "done", sent with the next poll
+bool keyAWasDown = false;
+bool keyCWasDown = false;
+
+// One sound for each kind of message. Short, so the next poll is not late.
+void beepFor(int level) {
+  if (level >= 3) {            // praise: one soft rising pair
+    tone(WIO_BUZZER, 880, 90);
+    delay(110);
+    tone(WIO_BUZZER, 1320, 140);
+    delay(150);
+  } else if (level == 2) {     // a problem: three short beeps
+    for (int i = 0; i < 3; i++) {
+      tone(WIO_BUZZER, 1500, 90);
+      delay(150);
+    }
+  } else {                     // a hint: two beeps
+    for (int i = 0; i < 2; i++) {
+      tone(WIO_BUZZER, 1100, 100);
+      delay(170);
+    }
+  }
+  noTone(WIO_BUZZER);
+}
+
+// The two buttons. A press is kept until the next poll takes it to the trainer.
+void readButtons() {
+  bool a = digitalRead(WIO_KEY_A) == LOW;
+  bool c = digitalRead(WIO_KEY_C) == LOW;
+  if (a && !keyAWasDown) {
+    pendingButton = "done";
+    tone(WIO_BUZZER, 1200, 60);
+  }
+  if (c && !keyCWasDown) {
+    pendingButton = "help";
+    tone(WIO_BUZZER, 700, 60);
+  }
+  keyAWasDown = a;
+  keyCWasDown = c;
+}
 
 void setup() {
   Serial.begin(115200);
@@ -69,11 +112,12 @@ void setup() {
   Serial.printf("[cfg] SSID: '%s' (len %u), password len %u\n",
                 WIFI_SSID, (unsigned)strlen(WIFI_SSID), (unsigned)strlen(WIFI_PASSWORD));
   Serial.printf("[cfg] server: http://%s:%d  device id: %s\n", SERVER_HOST, SERVER_PORT, DEVICE_ID);
-  Serial.printf("[cfg] link: %s\n", USE_SERIAL ? "USB serial" : "Wi-Fi");
   Serial.println("[cfg] Serial Monitor must be 115200 baud");
 
   pinMode(WIO_BUZZER, OUTPUT);
-  Serial.println("[init] buzzer pin ready");
+  pinMode(WIO_KEY_A, INPUT_PULLUP);
+  pinMode(WIO_KEY_C, INPUT_PULLUP);
+  Serial.println("[init] buzzer and buttons ready");
 
   tft.begin();
   tft.setRotation(3);
@@ -83,16 +127,11 @@ void setup() {
   tft.drawString("MueKru", 10, 8);
   tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
   tft.setTextSize(1);
-  tft.drawString(USE_SERIAL ? String("Link: USB serial") : String("Wi-Fi: ") + WIFI_SSID, 10, 36);
+  tft.drawString(String("Wi-Fi: ") + WIFI_SSID, 10, 36);
   tft.drawString(String("Device: ") + DEVICE_ID, 10, 54);
   Serial.println("[init] display ready");
 
-  if (USE_SERIAL) {
-    tft.setTextSize(2);
-    tft.setTextColor(TFT_WHITE, TFT_BLACK);
-    tft.drawString("Waiting for trainer...", 10, 100);
-    Serial.println("[init] serial mode: polling over USB serial (start the server with --serial)");
-  } else if (connectWiFi()) {
+  if (connectWiFi()) {
     Serial.println("[init] ready, waiting for first poll");
   } else {
     lastReconnectAttempt = millis();
@@ -100,16 +139,6 @@ void setup() {
 }
 
 void loop() {
-  if (USE_SERIAL) {
-    if (millis() - lastPoll >= POLL_INTERVAL_MS) {
-      lastPoll = millis();
-      ScreenState next;
-      bool ok = pollSerial(next);
-      handlePollResult(ok, next);
-    }
-    return;
-  }
-
   if (WiFi.status() != WL_CONNECTED) {
     if (millis() - lastReconnectAttempt > WIFI_RETRY_INTERVAL_MS) {
       lastReconnectAttempt = millis();
@@ -119,51 +148,46 @@ void loop() {
     return;
   }
 
+  readButtons();
+
   if (millis() - lastPoll >= POLL_INTERVAL_MS) {
     lastPoll = millis();
+
     ScreenState next;
     bool ok = pollServer(next);
-    handlePollResult(ok, next);
-  }
-}
-
-// Takes one poll answer (from Wi-Fi or USB serial) and updates the screen.
-void handlePollResult(bool ok, ScreenState next) {
-  next.online = ok;
-  if (ok != serverOnline) {
-    serverOnline = ok;
-    Serial.printf("[%s] server %s\n", USE_SERIAL ? "serial" : "http", ok ? "reachable" : "unreachable");
-  }
-  if (!ok && millis() - lastDebugPrint >= DEBUG_INTERVAL_MS) {
-    lastDebugPrint = millis();
-    if (USE_SERIAL) {
-      Serial.printf("[serial] poll failed: %s\n", lastHttpError.c_str());
-    } else {
-      Serial.printf("[http] poll http://%s:%d failed: %s | RSSI %d dBm, IP %s, gw %s\n",
-                    SERVER_HOST, SERVER_PORT, lastHttpError.c_str(), (int)WiFi.RSSI(),
-                    WiFi.localIP().toString().c_str(), WiFi.gatewayIP().toString().c_str());
+    next.online = ok;
+    if (ok != serverOnline) {
+      serverOnline = ok;
+      Serial.printf("[http] server %s\n", ok ? "reachable" : "unreachable");
     }
-  }
 
-  if (!ok) {
-    next = shown;        // keep the last known step on screen
-    next.online = false;
-  }
+    if (!ok) {
+      next = shown;        // keep the last known step on screen
+      next.online = false;
+    }
 
-  if (ok && next.assigned && hasShown && shown.assigned && next.step != shown.step) {
-    tone(WIO_BUZZER, 1000, 120);  // a short beep when the trainer moves the step
-  }
+    if (ok && next.assigned && hasShown && shown.assigned && next.step != shown.step) {
+      tone(WIO_BUZZER, 1000, 120);  // a short beep when the trainer moves the step
+    }
+    bool newAlert = ok && next.assigned && next.alertId != 0 && next.alert.length() > 0 &&
+                    next.alertId != lastBeepedAlert;
 
-  if (!hasShown || changed(next, shown)) {
-    shown = next;
-    hasShown = true;
-    drawScreen(shown);
-    if (ok) {
-      if (shown.assigned) {
-        Serial.printf("[step] %s | Step %d / %d | %s: %s\n", shown.action.c_str(),
-                      shown.step, shown.total, shown.trainee.c_str(), shown.description.c_str());
-      } else {
-        Serial.println("[step] not assigned to a trainee");
+    if (!hasShown || changed(next, shown)) {
+      shown = next;
+      hasShown = true;
+      drawScreen(shown);
+      if (newAlert) {            // draw first, then sound, so the eye and the ear agree
+        lastBeepedAlert = next.alertId;
+        Serial.printf("[alert] level %d: %s\n", next.alertLevel, next.alert.c_str());
+        beepFor(next.alertLevel);
+      }
+      if (ok) {
+        if (shown.assigned) {
+          Serial.printf("[step] %s | Step %d / %d | %s: %s\n", shown.action.c_str(),
+                        shown.step, shown.total, shown.trainee.c_str(), shown.description.c_str());
+        } else {
+          Serial.println("[step] not assigned to a trainee");
+        }
       }
     }
   }
@@ -171,7 +195,8 @@ void handlePollResult(bool ok, ScreenState next) {
 
 bool changed(const ScreenState& a, const ScreenState& b) {
   return a.assigned != b.assigned || a.online != b.online || a.step != b.step || a.total != b.total ||
-         a.trainee != b.trainee || a.action != b.action || a.description != b.description;
+         a.trainee != b.trainee || a.action != b.action || a.description != b.description ||
+         a.alertId != b.alertId || a.alert != b.alert || a.rehearsal != b.rehearsal;
 }
 
 // ---------------------------------------------------------------- Wi-Fi
@@ -290,9 +315,8 @@ bool connectWiFi() {
   wl_status_t finalStatus = WiFi.status();
   if (finalStatus == WL_CONNECTED) {
     Serial.printf("[wifi] CONNECTED in %lu ms\n", millis() - t0);
-    Serial.printf("[wifi] IP: %s  gateway: %s  subnet: %s\n",
-                  WiFi.localIP().toString().c_str(), WiFi.gatewayIP().toString().c_str(),
-                  WiFi.subnetMask().toString().c_str());
+    Serial.print("[wifi] IP: ");
+    Serial.println(WiFi.localIP());
     Serial.printf("[wifi] RSSI: %d dBm\n", WiFi.RSSI());
     tft.fillRect(0, 0, 320, 240, TFT_BLACK);
     tft.setTextSize(2);
@@ -397,15 +421,17 @@ bool jsonBool(const String& body, const char* key, bool& out) {
 // fills `out` with what the screen should show.
 bool pollServer(ScreenState& out) {
   WiFiClient client;
-  unsigned long t0 = millis();
   if (!client.connect(SERVER_HOST, SERVER_PORT)) {
     client.stop();
-    lastHttpError = String("connect failed after ") + String(millis() - t0) + " ms";
     return false;
   }
 
-  String path = String("/api/device/wio/poll?id=") + DEVICE_ID + "&rssi=" + String(WiFi.RSSI()) +
-                "&uptime=" + String(millis() / 1000);
+  String path = String("/api/device/wio/poll?id=") + DEVICE_ID + "&fw=" + String(FIRMWARE) +
+                "&rssi=" + String(WiFi.RSSI()) + "&uptime=" + String(millis() / 1000);
+  bool sendingButton = strlen(pendingButton) > 0;
+  if (sendingButton) {
+    path += String("&btn=") + pendingButton;
+  }
   client.print(String("GET ") + path + " HTTP/1.1\r\n");
   client.print(String("Host: ") + SERVER_HOST + "\r\n");
   client.print("Connection: close\r\n\r\n");
@@ -423,14 +449,11 @@ bool pollServer(ScreenState& out) {
   client.stop();
 
   int bodyStart = response.indexOf("\r\n\r\n");
-  if (bodyStart < 0) {
-    int nl = response.indexOf("\r\n");
-    String first = nl > 0 ? response.substring(0, nl) : response.substring(0, 80);
-    lastHttpError = String("no HTTP header in ") + String(response.length()) + " bytes: " + first;
-    return false;
-  }
-  lastHttpError = "";
+  if (bodyStart < 0) return false;
   String body = response.substring(bodyStart + 4);
+  if (sendingButton) {           // the trainer has it now
+    pendingButton = "";
+  }
 
   jsonBool(body, "assigned", out.assigned);
   jsonString(body, "trainee", out.trainee);
@@ -438,50 +461,11 @@ bool pollServer(ScreenState& out) {
   jsonString(body, "description", out.description);
   jsonInt(body, "step", out.step);
   jsonInt(body, "total", out.total);
+  jsonString(body, "alert", out.alert);
+  jsonInt(body, "alert_id", out.alertId);
+  jsonInt(body, "alert_level", out.alertLevel);
+  jsonBool(body, "rehearsal", out.rehearsal);
   return true;
-}
-
-// Polls the server over the USB cable (USE_SERIAL = true; server --serial).
-// Writes "POLL id=wio-1 uptime=..\n" and waits for "STATE {json}\n" or "ERR ..\n".
-bool pollSerial(ScreenState& out) {
-  while (Serial.available()) Serial.read();  // drop stale input
-
-  Serial.print("POLL id=");
-  Serial.print(DEVICE_ID);
-  Serial.print(" uptime=");
-  Serial.println(millis() / 1000);
-
-  String line = "";
-  unsigned long t0 = millis();
-  while (millis() - t0 < HTTP_TIMEOUT_MS) {
-    while (Serial.available()) {
-      char c = (char)Serial.read();
-      if (c == '\n') {
-        line.trim();
-        if (line.startsWith("STATE ")) {
-          lastHttpError = "";
-          String body = line.substring(6);
-          jsonBool(body, "assigned", out.assigned);
-          jsonString(body, "trainee", out.trainee);
-          jsonString(body, "action", out.action);
-          jsonString(body, "description", out.description);
-          jsonInt(body, "step", out.step);
-          jsonInt(body, "total", out.total);
-          return true;
-        }
-        if (line.startsWith("ERR ")) {
-          lastHttpError = line.substring(4);
-          return false;
-        }
-        line = "";
-      } else if (c != '\r' && line.length() < 2048) {
-        line += c;
-      }
-    }
-    delay(1);
-  }
-  lastHttpError = String("no answer within ") + String(HTTP_TIMEOUT_MS) + " ms";
-  return false;
 }
 
 // ---------------------------------------------------------------- screen
@@ -548,6 +532,27 @@ void drawScreen(const ScreenState& s) {
 
   tft.setTextDatum(TL_DATUM);
 
+  // A message from the hand check or the trainer takes the whole screen until it ends.
+  if (s.alert.length() > 0 && s.alertId != 0) {
+    uint16_t band = s.alertLevel >= 3 ? TFT_DARKGREEN : (s.alertLevel == 2 ? TFT_RED : TFT_ORANGE);
+    uint16_t ink = s.alertLevel == 1 ? TFT_BLACK : TFT_WHITE;
+    tft.fillRect(0, 0, 320, 170, band);
+    tft.setTextSize(1);
+    tft.setTextColor(ink, band);
+    tft.drawString(s.alertLevel >= 3 ? "FROM YOUR TRAINER" : (s.alertLevel == 2 ? "CHECK" : "HINT"), 10, 10);
+    tft.setTextSize(3);
+    drawWrapped(s.alert, 10, 30, 300, 32, 4);
+    tft.setTextSize(2);
+    tft.setTextColor(TFT_CYAN, TFT_BLACK);
+    tft.drawString(String("Step ") + s.step + " / " + s.total, 8, 180);
+    tft.setTextSize(1);
+    tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+    tft.drawString(fitText(s.description, 304), 8, 204);
+    tft.setTextColor(s.online ? TFT_GREEN : TFT_RED, TFT_BLACK);
+    tft.drawString(s.online ? "online" : "server offline", 8, 226);
+    return;
+  }
+
   // Action title
   tft.setTextSize(2);
   tft.setTextColor(TFT_WHITE, TFT_BLACK);
@@ -575,6 +580,10 @@ void drawScreen(const ScreenState& s) {
   tft.setTextSize(1);
   tft.setTextColor(s.online ? TFT_GREEN : TFT_RED, TFT_BLACK);
   tft.drawString(s.online ? "online" : "server offline", 8, 226);
+  if (s.rehearsal) {
+    tft.setTextColor(TFT_YELLOW, TFT_BLACK);
+    tft.drawString("rehearsal", 70, 226);
+  }
   tft.setTextColor(TFT_DARKGREY, TFT_BLACK);
-  tft.drawString(String("ID: ") + DEVICE_ID, 230, 226);
+  tft.drawString("C: help   A: done", 196, 226);
 }

@@ -67,3 +67,6 @@ input, select { height: 48px; border-radius: 8px; border: 1px solid var(--line-2
   .choices, .add { grid-template-columns: 1fr; }
   .people li, .sessions li { flex-direction: column; align-items: stretch; }
 }
+
+/* Main stage screen (3840 x 960): scale the home page up so it reads from the room. */
+@media (min-aspect-ratio: 12/5) and (min-width: 2400px) { html { zoom: 1.8; } body { min-height: calc(100vh / 1.8); } }

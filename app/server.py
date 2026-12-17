@@ -100,12 +100,30 @@ LANGUAGES = (
     ("zh", "Chinese", "中文", "zh-Hans",
      "'Bai Jamjuree', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif",
      ("Tingting", "Ting-Ting")),
+    # More languages, offered in Add a recording. "ind" because a step already has an "id".
+    ("hi", "Hindi", "हिन्दी", "hi",
+     "'Bai Jamjuree', 'Kohinoor Devanagari', 'Devanagari Sangam MN', 'Noto Sans Devanagari', sans-serif", ("Lekha",)),
+    ("bn", "Bengali", "বাংলা", "bn",
+     "'Bai Jamjuree', 'Kohinoor Bangla', 'Bangla Sangam MN', 'Noto Sans Bengali', sans-serif", ("Piya",)),
+    ("ne", "Nepali", "नेपाली", "ne",
+     "'Bai Jamjuree', 'Kohinoor Devanagari', 'Devanagari Sangam MN', 'Noto Sans Devanagari', sans-serif", ()),
+    ("ind", "Indonesian", "Bahasa Indonesia", "id", _BODY_FONT, ("Damayanti",)),
+    ("ms", "Malay", "Bahasa Melayu", "ms", _BODY_FONT, ("Amira",)),
+    ("tl", "Filipino", "Filipino", "fil", _BODY_FONT, ()),
+    ("ja", "Japanese", "日本語", "ja",
+     "'Bai Jamjuree', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', sans-serif", ("Kyoko",)),
+    ("ko", "Korean", "한국어", "ko", "'Bai Jamjuree', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif", ("Yuna",)),
     ("en", "English", "English", "en", _BODY_FONT, ("Samantha", "Daniel", "Karen", "Moira", "Tessa")),
 )
 LANGS = tuple(row[0] for row in LANGUAGES)
 TRANSLATED = tuple(code for code in LANGS if code != "en")  # each one has a <code>_status
 LANG_NAMES = {row[0]: row[1] for row in LANGUAGES}
 VOICE_PREFS = {row[0]: row[5] for row in LANGUAGES}
+# A lesson with no choice saved in its labels.json ("languages") offers these, as before.
+DEFAULT_LESSON_LANGS = ("th", "my", "km", "lo", "vi", "zh", "en")
+# Groups for the language picker in Add a recording: languages of workers in Thailand first.
+LANG_GROUPS = {code: ("source" if code == "en" else "workplace" if code in DEFAULT_LESSON_LANGS else "more")
+               for code in LANGS}
 DEFAULT_LANG = "th"
 SCREENS = (1, 2, 3, 4, 5)
 STATUSES = ("draft", "checked")
@@ -268,14 +286,26 @@ def steps_version(labels: dict) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
 
 
+def stage_ids() -> tuple:
+    """The --stage steps, for the demo recording only: they are steps of that clip.
+    Another recording put into the demo keeps its full lesson."""
+    if not STAGE_IDS:
+        return ()
+    try:
+        return STAGE_IDS if recordings.active_id() == recordings.ORIGINAL else ()
+    except Exception:
+        return STAGE_IDS
+
+
 def lesson_labels(labels: dict) -> dict:
     """The steps a learner is tested on: every step, or with --stage only the
     stage lesson's steps. Review, editing, saving and the voice always use the
     full labels, so the stage lesson can never drop a step from labels.json."""
-    if not STAGE_IDS:
+    ids = stage_ids()
+    if not ids:
         return labels
     out = dict(labels)
-    out["steps"] = [s for s in labels.get("steps", []) if isinstance(s, dict) and s.get("id") in STAGE_IDS]
+    out["steps"] = [s for s in labels.get("steps", []) if isinstance(s, dict) and s.get("id") in ids]
     return out
 
 
@@ -287,21 +317,38 @@ def lesson_version(labels: dict) -> str:
     """steps_version of the lesson being tested. The stage lesson has its own
     tag, so a stage pass never counts for the full lesson, or the other way round."""
     v = steps_version(lesson_labels(labels))
-    return f"stage-{v}" if STAGE_IDS else v
+    return f"stage-{v}" if stage_ids() else v
 
 
-def lesson_langs() -> tuple:
-    return tuple(c for c in LANGS if c in STAGE_LANGS) if STAGE_IDS else LANGS
+def chosen_langs(labels) -> tuple:
+    """The lesson languages picked for this recording in Add a recording. English is always in."""
+    want = labels.get("languages") if isinstance(labels, dict) else None
+    if not isinstance(want, list):
+        return ()
+    return tuple(c for c in LANGS if c in want or c == "en")
+
+
+def lesson_langs(labels=None) -> tuple:
+    chosen = chosen_langs(labels)
+    if chosen:
+        return chosen
+    return tuple(c for c in LANGS if c in STAGE_LANGS) if stage_ids() else DEFAULT_LESSON_LANGS
+
+
+def start_lang(labels=None) -> str:
+    langs = lesson_langs(labels)
+    return DEFAULT_LANG if DEFAULT_LANG in langs else langs[0]
 
 
 def stage_summary(labels: dict):
     """What the screen shows about the stage lesson, or None for the full lesson."""
-    if not STAGE_IDS:
+    wanted = stage_ids()
+    if not wanted:
         return None
     ids = lesson_ids(labels)
-    return {"steps": ids, "wanted": list(STAGE_IDS), "missing": [i for i in STAGE_IDS if i not in ids],
+    return {"steps": ids, "wanted": list(wanted), "missing": [i for i in wanted if i not in ids],
             "label": f"Stage lesson, {len(ids)} step{'s' if len(ids) != 1 else ''}",
-            "languages": list(lesson_langs())}
+            "languages": list(lesson_langs(labels))}
 
 
 def load_passes() -> list:
@@ -339,7 +386,7 @@ def fresh_state(labels: dict, version: int = 0) -> dict:
         "step": ids[0] if ids else None,
         "ticks": [],
         "ticks_version": lesson_version(labels),
-        "language": DEFAULT_LANG,
+        "language": start_lang(labels),
         "consent_live": {
             "lesson": g["lesson"],
             "robot": g["robot"] and g["confirmed"],
@@ -357,9 +404,9 @@ def load_state(labels: dict) -> dict:
     ids = lesson_ids(labels)
     state.setdefault("version", 1)
     state.setdefault("screen", 1)
-    state.setdefault("language", DEFAULT_LANG)
-    if state.get("language") not in lesson_langs():
-        state["language"] = DEFAULT_LANG
+    state.setdefault("language", start_lang(labels))
+    if state.get("language") not in lesson_langs(labels):
+        state["language"] = start_lang(labels)
     state.setdefault("saved_run_loaded", False)
     live = state.get("consent_live") or {}
     state["consent_live"] = {"lesson": live.get("lesson") is True, "robot": live.get("robot") is True}
@@ -776,7 +823,7 @@ def warm_voices_once() -> None:
     for s in labels.get("steps", []):
         if not isinstance(s, dict):
             continue
-        for lang in LANGS:
+        for lang in lesson_langs(labels):
             text = step_text(s, lang)
             if not found.get(lang) or not text or recorded_clip(lang, s.get("id")) is not None:
                 continue
@@ -810,6 +857,7 @@ def snapshot() -> dict:
             "robot_open": is_open,
             "reason": reason,
             "robot_no_simulated": robot_no_simulated(state, labels),
+            "robots_always_open": bool(ROBOTS_ALWAYS_OPEN and SIMULATED),
             "pass_used": used,
             "run_pass": pass_for_run(passes, state["run_id"], v),
             "pass_stale": stale,
@@ -817,7 +865,7 @@ def snapshot() -> dict:
             "taught_count": len(live_runs),
             "mode": MODE,
             "simulated": g["simulated"],
-            "simulated_reason": ((MSG_SIMULATED_STAGE if STAGE_IDS else MSG_SIMULATED)
+            "simulated_reason": ((MSG_SIMULATED_STAGE if stage_ids() else MSG_SIMULATED)
                                  if g["simulated"] else None),
             "consent_missing": g["missing"],
             "saved_run_available": saved is not None,
@@ -836,9 +884,9 @@ def snapshot() -> dict:
             "hands3d_mtime": mtime(HANDS3D),
             "robot_mtime": mtime(ROBOT),
             "hands_cutout": hands_cutout_info(),
-            "voices": voices,
+            "voices": {k: v for k, v in voices.items() if k in lesson_langs(labels)},
             "languages": [row for row in languages_summary(lesson_labels(labels), voices)
-                          if row["code"] in lesson_langs()],
+                          if row["code"] in lesson_langs(labels)],
             "lesson_open": lesson_is_open,
             "lesson_reason": lesson_reason,
             "content_open": content_is_open,
@@ -895,7 +943,7 @@ def act_language(body: dict) -> None:
     with LOCK:
         labels = load_labels()
         state = load_state(labels)
-        langs = lesson_langs()
+        langs = lesson_langs(labels)
         if body.get("cycle"):
             cur = state.get("language", DEFAULT_LANG)
             i = langs.index(cur) if cur in langs else -1
@@ -934,7 +982,7 @@ def record_pass_if_done(state: dict, labels: dict) -> None:
         "steps_total": len(ids),
         "steps_ticked": len([t for t in state["ticks"] if t in ids]),
         "steps_version": v,
-        "lesson": "stage" if STAGE_IDS else "full",
+        "lesson": "stage" if stage_ids() else "full",
     })
     write_json(LEARNERS, passes)
 
@@ -1338,7 +1386,8 @@ def data_card(labels: dict, record: dict, hands, hands3d, hands3d_unreadable: bo
     if calibration is not None:
         about.append("first person view from the head mounted stereo rig")
     add(f"- clip.mp4: the work video, {', '.join(about)}.")
-    langs = [LANG_NAMES[k] for k in ("en",) + TRANSLATED
+    card_langs = tuple(c for c in (chosen_langs(labels) or DEFAULT_LESSON_LANGS) if c != "en")
+    langs = [LANG_NAMES[k] for k in ("en",) + card_langs
              if steps and all(isinstance(x.get(k), str) and x.get(k).strip() for x in steps)]
     written = ("written in " + (", ".join(langs[:-1]) + " and " + langs[-1] if len(langs) > 1 else langs[0])
                if langs else "with text")
@@ -1452,7 +1501,7 @@ def data_card(labels: dict, record: dict, hands, hands3d, hands3d_unreadable: bo
         en = (s.get("en") or "").strip() if isinstance(s.get("en"), str) else ""
         status = "approved by a person" if s.get("reviewed") is True else "not yet approved by a person"
         add(f"- English ({status}): {en or 'not written yet'}")
-        for key in TRANSLATED:
+        for key in card_langs:
             text = (s.get(key) or "").strip() if isinstance(s.get(key), str) else ""
             if not text:
                 add(f"- {LANG_NAMES[key]}: not written yet")
@@ -1494,7 +1543,7 @@ def build_export():
             "consent_live": state["consent_live"],
             "pass_record": used,
             "steps_version": lesson_version(labels),
-            "lesson": {"kind": "stage" if STAGE_IDS else "full", "steps": lesson_ids(labels)},
+            "lesson": {"kind": "stage" if stage_ids() else "full", "steps": lesson_ids(labels)},
             "consent_record_signed": True,
             "from_saved_run": bool(state.get("saved_run_loaded")) and pass_for_run(
                 passes, state["run_id"], lesson_version(labels)) is None,

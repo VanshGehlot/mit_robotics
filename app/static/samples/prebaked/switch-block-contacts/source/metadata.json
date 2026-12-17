@@ -1,0 +1,112 @@
+{
+  "clip_id": "electrical-switch-bench-assembly",
+  "title": "Fitting contacts into a switch block at a bench",
+  "domain": "Industrial assembly",
+  "environment": "Workbench with parts dishes, screwdrivers and pliers laid out",
+  "task": "Hold a multi-way switch block in one hand and fit brass contacts into it, picking parts from dishes and seating them with a screwdriver",
+  "summary": "Seated at a workbench laid out with dishes of small parts, screwdrivers and pliers, the assembler holds a multi-way switch block in one hand and fits brass contacts into it with the other, picking parts from the dishes and seating them with a screwdriver. Both hands in view throughout; no one else in frame.",
+  "capture": {
+    "session": "S_20261020_183202",
+    "capture_date": "2026-10-20",
+    "country": "India",
+    "window_in_session_s": [
+      3732.0,
+      3792.0
+    ],
+    "session_frames": [
+      111960,
+      113759
+    ]
+  },
+  "video": {
+    "source_format": "3840x1200 side-by-side stereo, 1920x1200 per eye, H.265, 30 fps",
+    "exposure": "fixed, 10.02 ms (median per-frame exposure)",
+    "preview_encodes": [
+      "2560x800 H.264",
+      "1280x400 H.264"
+    ],
+    "frame_count": 1800,
+    "duration_s": 60.0
+  },
+  "sensors": {
+    "imu": {
+      "accel_hz": 501.9,
+      "gyro_hz": 501.9,
+      "accel_units": "g (\u00d79.80665 for m/s\u00b2)",
+      "gyro_units": "deg/s"
+    },
+    "magnetometer": {
+      "hz": 100.0,
+      "units": "raw counts"
+    },
+    "timebase": "camera, IMU and magnetometer share one hardware clock (pts_us)"
+  },
+  "sync": {
+    "lr_sync_median_us": 25.0,
+    "lr_sync_p99_us": 40,
+    "frame_interval_median_ms": 33.333,
+    "frame_interval_max_ms": 33.664,
+    "dropped_frames": 0,
+    "exposure_median_us": 10019.0
+  },
+  "calibration": {
+    "available": true,
+    "file": "calibration.yaml",
+    "format": "Kalibr camchain-imu",
+    "camera_model": "pinhole",
+    "distortion_model": "plumb_bob (radial-tangential)",
+    "baseline_mm": 59.65,
+    "hfov_deg": 112.1,
+    "vfov_deg": 85.6,
+    "timeshift_cam_imu_ms": 4.8,
+    "cam0": {
+      "fx": 646.872097,
+      "fy": 648.364024,
+      "cx": 957.609352,
+      "cy": 590.506595,
+      "distortion": [
+        0.06112803,
+        -0.04847102,
+        0.00046851,
+        0.00061886,
+        0.0065955
+      ],
+      "resolution": [
+        1920,
+        1200
+      ]
+    },
+    "cam1": {
+      "fx": 646.59018,
+      "fy": 648.436344,
+      "cx": 999.198341,
+      "cy": 587.074723,
+      "distortion": [
+        0.06007292,
+        -0.04727904,
+        -0.00117739,
+        0.00124062,
+        0.00694642
+      ],
+      "resolution": [
+        1920,
+        1200
+      ]
+    }
+  },
+  "privacy": {
+    "method": "Apple Vision face detection on every frame of both eyes, detections reviewed by hand",
+    "frames_scanned": 3600,
+    "detections": 0,
+    "confirmed_faces": 0,
+    "blurred_frames": 0,
+    "note": "0 detector hits in either eye."
+  },
+  "annotations": {
+    "method": "Model-assisted draft from 1 fps keyframes",
+    "boundary_precision_s": 0.5,
+    "qa_status": "pending_human_review",
+    "segment_count": 7
+  },
+  "license": "Evaluation sample. Commercial use requires a data license (see /data-license)."
+}

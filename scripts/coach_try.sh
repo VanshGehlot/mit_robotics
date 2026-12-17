@@ -90,7 +90,7 @@ cp -R "$SRC_DATA" "$WORK/data"
 mkdir -p "$WORK/media"
 cp -cR "$SRC_MEDIA/." "$WORK/media/" 2>/dev/null || cp -R "$SRC_MEDIA/." "$WORK/media/"
 
-echo "Coach rehearsal copy: http://127.0.0.1:$PORT"
+echo "Coach rehearsal copy: http://127.0.0.1:$PORT/lesson"
 echo "Simulated consent, stage lesson, coach on. On screen 3 press K. Ctrl+C here stops it."
 [ "${MUEKRU_NO_OPEN:-0}" = 1 ] || ( sleep 2; open "http://127.0.0.1:$PORT/" ) &
 MUEKRU_DATA_DIR="$WORK/data" MUEKRU_MEDIA_DIR="$WORK/media" \

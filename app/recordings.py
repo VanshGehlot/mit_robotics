@@ -3,8 +3,8 @@
 Everything here runs on this laptop. The one exception is "Draft with AI",
 which sends pictures from the clip only when the worker's recorded answers allow
 it, we have confirmed we own the recording, and a person ticks a box and presses
-the button. The tests point MUEKRU_DRAFT_SCRIPT at a fake script, so they never
-send anything. Cloud drafting via scripts/label.py is optional (MUEKRU_DRAFT_SCRIPT).
+the button. The tests point MUEKRU_LABEL_SCRIPT at a fake script, so they never
+send anything.
 
 Where things live:
   DATA_DIR/active.json                    which recording the demo uses ("original" if missing)
@@ -20,6 +20,7 @@ recording is not active, its files wait in those same folders.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -42,14 +43,13 @@ CONSENT_KEYS = ("people", "ai", "robots", "face")
 ANSWERS = ("yes", "no", "unasked")
 CONSENT_NAMES = {"people": "Teach people", "ai": "AI drafting", "robots": "Robot labs", "face": "Name and face"}
 ANSWER_NAMES = {"yes": "yes", "no": "no", "unasked": "not asked"}
-JOB_NAMES = {"preview": "the preview", "clip": "the cut", "hands": "hand tracking", "track2d": "the hand overlay",
+JOB_NAMES = {"preview": "the preview", "clip": "the cut", "hands": "hand tracking",
              "draft": "the AI draft", "reaction": "his reaction video", "thanks": "the thank you clip"}
 
 # The active recording's own files. Switching moves exactly these.
 DATA_FILES = ("labels.json", "labels.ai.json", "hands.json", "hands_right.json", "hands3d.json",
               "robot.json", "saved_run.json", "learners.json", "learner_tests.json")
-MEDIA_FILES = ("clip.mp4", "poster.jpg", "reaction.mp4", "hands_cutout.mp4", "hands_cutout.json",
-               "track2d.mp4", "track2d.json")
+MEDIA_FILES = ("clip.mp4", "poster.jpg", "reaction.mp4", "hands_cutout.mp4", "hands_cutout.json")
 MEDIA_DIRS = ("source", "voice")
 
 CLIP_MIN_S, CLIP_MAX_S = 5.0, 120.0
@@ -64,21 +64,6 @@ SCALE_960 = r"scale=w=trunc(min(960\,iw)/2)*2:h=-2"
 
 _probe_cache = {}   # (path, mtime) -> probe result
 _hand_cache = {}    # path -> (mtime, stats)
-
-
-def draft_script() -> str:
-    return os.environ.get("MUEKRU_DRAFT_SCRIPT") or str(S.ROOT / "scripts" / "draft_local.py")
-
-
-def draft_uses_cloud() -> bool:
-    return Path(draft_script()).name == "label.py"
-
-
-def steps_have_content(labels: dict) -> bool:
-    for s in labels.get("steps") or []:
-        if isinstance(s, dict) and (s.get("en") or "").strip():
-            return True
-    return False
 
 
 class JobError(Exception):
@@ -266,51 +251,67 @@ def hands_summary(path: Path) -> dict:
             "per_second": per_second, "left": left, "right": right}
 
 
-def hands_preview(path: Path) -> dict:
-    """Landmarks for the trainer onboarding overlay on the clip. Not for learners."""
+def rec_voice(rid: str, query: dict) -> Path:
+    """One step of one recording read aloud, for the trainer's Watch page: his recorded clip
+    for that step if there is one, else this laptop's voice. Made here, nothing is sent.
+    The recording in the lesson follows the lesson's own "Teach people" rule."""
+    lang = (query.get("lang") or [""])[0]
+    step_arg = (query.get("step") or [""])[0]
+    if rid == active_id():
+        S.require_content()
+        return S.voice_clip(lang, step_arg)[0]
+    if lang not in S.LANGS:
+        raise err(404, "Unknown language")
+    try:
+        step_id = int(step_arg)
+    except (TypeError, ValueError):
+        raise err(404, "No such step")
+    step = next((x for x in (read_labels(rid) or {}).get("steps") or []
+                 if isinstance(x, dict) and x.get("id") == step_id), None)
+    if step is None:
+        raise err(404, f"No step {step_id}")
+    for suffix in S.VOICE_SUFFIXES:
+        f = media_path(rid, "voice") / f"{lang}_{step_id}{suffix}"
+        if f.is_file():
+            return f
+    if not S.computer_voices().get(lang):
+        raise err(404, f"No {S.LANG_NAMES[lang]} voice on this laptop yet")
+    text = S.step_text(step, lang)
+    if not text:
+        raise err(404, f"No {S.LANG_NAMES[lang]} text for this step")
+    try:
+        return S.computer_clip(lang, text)
+    except Exception as e:
+        if e.__class__.__name__ == "ApiError":
+            raise
+        raise err(503, f"Could not make the {S.LANG_NAMES[lang]} voice clip")
+
+
+def hands_outline_gate() -> dict:
+    """Whether hand points may be drawn now: the robot gate, the same one /api/hands follows."""
+    with S.LOCK:
+        labels = S.load_labels()
+        is_open, reason, _ = S.robot_open(S.load_state(labels), labels, S.load_passes(), S.load_saved_run())
+    return {"open": bool(is_open), "why": "" if is_open else str(reason)}
+
+
+def hands_outline(path: Path) -> dict:
+    """What GET /api/rec/<id>/hands/outline gives the Hands step of Add a recording: the
+    2D hand points per frame, as fractions of the picture, so the person who just ran
+    hand tracking can see it drawn over his video on this laptop. 2D only: the 3D hand
+    path and the robot path stay behind the robot gate."""
     try:
         d = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {"fps": 30, "width": 0, "height": 0, "frames": []}
-    out_frames = []
+        d = {}
+    frames = {}
     for f in d.get("frames") or []:
-        if not isinstance(f, dict):
-            continue
-        hs = []
-        for hd in f.get("hands") or []:
-            if not isinstance(hd, dict):
-                continue
-            pts = hd.get("points")
-            side = hd.get("side")
-            if side in ("left", "right") and isinstance(pts, list) and len(pts) >= 21:
-                hs.append({"side": side, "points": pts[:21]})
-        if hs:
-            out_frames.append({"frame": int(f.get("frame", 0)), "hands": hs})
-    return {
-        "fps": float(d.get("fps") or 30),
-        "width": int(d.get("width") or 0),
-        "height": int(d.get("height") or 0),
-        "frames": out_frames,
-    }
-
-
-def job_track2d(rid: str, progress) -> str:
-    clip = media_path(rid, "clip.mp4")
-    hands = data_path(rid, "hands.json")
-    if not clip.is_file():
-        raise JobError("Cut the clip first")
-    if not hands.is_file():
-        raise JobError("Run hand tracking first")
-    st = hand_stats(hands)
-    if not st or st["frames_with_hands"] < 1:
-        raise JobError("No hands were found to draw")
-    script = os.environ.get("MUEKRU_TRACK2D_SCRIPT") or str(S.ROOT / "scripts" / "track2d.py")
-    if script == "off":
-        raise JobError("The trainer overlay script is turned off")
-    run_script([sys.executable, script, "--video", str(clip), "--hands", str(hands),
-                "--out", str(media_path(rid, "track2d.mp4")), "--progress"],
-               progress, "Drawing 2D hand positions on the video")
-    return "Hand positions drawn on the clip for the trainer"
+        hs = [[str(h.get("side") or ""), [round(float(v), 4) for pt in h.get("points") or [] for v in pt[:2]]]
+              for h in f.get("hands") or [] if isinstance(h, dict)]
+        if hs and isinstance(f.get("frame"), int):
+            frames[str(f["frame"])] = hs
+    return {"fps": float(d.get("fps") or 30.0) or 30.0, "width": d.get("width"), "height": d.get("height"),
+            "frames_total": int(d.get("frames_total") or 0), "frames": frames}
 
 
 def active_consent():
@@ -331,6 +332,73 @@ def blank_rec(rid: str) -> dict:
         "checks": {"owned": False, "no_private": False},
         "consent_log": [], "job": None, "reaction_face": None,
     }
+
+
+# ---------------------------------------------------------------- sample videos
+# The sample work videos on step 1 (app/static/samples) come with saved results in
+# samples/prebaked/<name>/: hand tracking, the hand video, a poster and drafted steps.
+# A recording made from one of them, kept whole, loads those at once instead of
+# running ffmpeg, MediaPipe or the AI. Local only: never publish that folder.
+
+def samples_dir() -> Path:
+    return S.ROOT / "app" / "static" / "samples"
+
+
+def samples_index() -> list:
+    try:
+        d = json.loads((samples_dir() / "samples.json").read_text())
+    except (OSError, ValueError):
+        return []
+    return [x for x in (d.get("samples") or []) if isinstance(x, dict) and x.get("sha256") and x.get("prebaked")
+            and (samples_dir() / "prebaked" / str(x["prebaked"])).is_dir()]
+
+
+def file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def match_sample(path: Path, size: int):
+    """The sample this upload is, byte for byte, or None. Only same-size files are hashed."""
+    found = [x for x in samples_index() if x.get("bytes") == size]
+    if not found:
+        return None
+    digest = file_sha256(path)
+    return next((x for x in found if x["sha256"] == digest), None)
+
+
+def prebaked(rec: dict):
+    """The saved results folder for this recording, if it is a sample video kept whole."""
+    smp = rec.get("sample")
+    if not isinstance(smp, dict) or not re.fullmatch(r"[a-z0-9-]+", str(smp.get("id") or "")):
+        return None
+    trim, up = rec.get("trim"), rec.get("upload") or {}
+    if isinstance(trim, dict):
+        total = float(up.get("duration_s") or 0)
+        if trim.get("stereo_left") or float(trim.get("start") or 0) > 0.05 or (
+                total and abs(float(trim.get("end") or 0) - total) > 0.1):
+            return None
+    d = samples_dir() / "prebaked" / smp["id"]
+    return d if d.is_dir() else None
+
+
+def put_file(src: Path, dst: Path) -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(f".{dst.name}.tmp")
+    shutil.copyfile(src, tmp)
+    os.replace(tmp, dst)
+
+
+def put_dir(src: Path, dst: Path) -> None:
+    tmp = dst.with_name(f".{dst.name}.tmp")
+    shutil.rmtree(tmp, ignore_errors=True)
+    shutil.copytree(src, tmp)
+    if dst.exists():
+        shutil.rmtree(dst)
+    os.replace(tmp, dst)
 
 
 def read_labels(rid: str, active: str | None = None):
@@ -388,9 +456,33 @@ def load_rec(rid: str) -> dict:
     return rec
 
 
+def lang_choice(rec: dict):
+    """The lesson languages picked on this recording's Languages step, or None if nobody picked.
+    Kept on the recording, so they can be picked before any steps exist. English is always in."""
+    want = rec.get("languages")
+    if not isinstance(want, list):
+        return None
+    return [c for c in S.LANGS if c in want or c == "en"]
+
+
+def sync_langs(rec: dict, labels: dict) -> None:
+    """Write the picked languages that every step has text in into labels.json, which the
+    lesson reads. A picked language joins the lesson once every step has text in it, so the
+    lesson never shows a blank step."""
+    choice = lang_choice(rec)
+    if choice is None:
+        return
+    steps = [x for x in (labels.get("steps") or []) if isinstance(x, dict)]
+    labels["languages"] = [c for c in choice if c == "en" or all(S.step_text(x, c) for x in steps)]
+
+
 def consent_state(rec: dict):
     c, w = rec["consent"], rec["worker"]
     missing = [f"{CONSENT_NAMES[k]} not asked" for k in CONSENT_KEYS if c.get(k) not in ("yes", "no")]
+    if not (w.get("collected_by") or "").strip():
+        missing.append("Who asked him")
+    if w.get("signed") is not True:
+        missing.append("Signed in his own language")
     return not missing, missing
 
 
@@ -403,15 +495,14 @@ def apply_consent(rid: str, rec: dict) -> None:
     c, w = rec["consent"], rec["worker"]
     who = (w.get("collected_by") or "").strip()
     when = f" on {w['collected_on']}" if w.get("collected_on") else ""
-    who_bit = f" by {who}" if who else ""
     labels["consent"] = {
         "lesson": c["people"] == "yes",
         "robot": c["robots"] == "yes",
         "confirmed": ok,
         "ai": c["ai"] == "yes",
         "face": c["face"] == "yes",
-        "note": (f"Recorded in MueKru{who_bit}{when}." if ok
-                 else "Not complete yet. Set from his answers in Add a recording."),
+        "note": (f"Recorded in MueKru by {who}{when}. He signed it in his own language." if ok
+                 else "Not complete yet. Set from his signed answers in Add a recording."),
     }
     src = labels.get("source") if isinstance(labels.get("source"), dict) else {}
     src["ownership_confirmed"] = rec["checks"]["owned"] is True
@@ -486,21 +577,19 @@ def view(rid: str) -> dict:
         if rid == aid:
             why = ["It is in the demo now"]
 
-        frames = int((duration or 0) * 2) + 1 if duration else 0
+        pre = prebaked(rec)
+        frames = int((duration or 0) * 2) + 1 if duration and not pre else 0
         cost = round((frames * TOKENS_PER_FRAME + 800) * PRICE_IN / 1e6 + 0.10, 2) if frames else 0.0
         if not clip.is_file():
             draft_why = "Cut the clip first"
-        elif duration and duration > CLIP_MAX_S + 0.5:
+        elif rec["consent"]["ai"] != "yes":
+            draft_why = "He has not agreed to an AI service working on his video"
+        elif not owned:
+            draft_why = "Confirm we own this recording first"
+        elif duration and duration > CLIP_MAX_S + 0.5 and not pre:
             draft_why = "The clip is too long to draft. Keep it to 2 minutes or less"
         elif busy:
             draft_why = "Wait for the current job to finish"
-        elif draft_uses_cloud():
-            if rec["consent"]["ai"] != "yes":
-                draft_why = "He has not agreed to sending pictures to an AI service"
-            elif not owned:
-                draft_why = "Confirm we own this recording first"
-            else:
-                draft_why = ""
         else:
             draft_why = ""
 
@@ -519,7 +608,10 @@ def view(rid: str) -> dict:
             thanks.sort(key=lambda t: t["n"])
 
         hands = hand_stats(data_path(rid, "hands.json", aid))
-        track2d = media_path(rid, "track2d.mp4", aid)
+        chosen = lang_choice(rec) or list(S.chosen_langs(labels)) or None
+        lesson_codes = list(S.lesson_langs(labels))
+        lang_rows = [dict(row, group=S.LANG_GROUPS.get(row["code"], "more"))
+                     for row in S.languages_summary(labels, S.voices_available())]
         return {
             "id": rid,
             "is_original": rid == ORIGINAL,
@@ -531,7 +623,6 @@ def view(rid: str) -> dict:
             "source_url": source_url,
             "trim": rec.get("trim"),
             "clip_url": media_url(clip),
-            "track2d_url": media_url(track2d) if track2d.is_file() else None,
             "poster_url": media_url(media_path(rid, "poster.jpg", aid)),
             "clip_duration_s": duration,
             "worker": rec["worker"],
@@ -542,19 +633,25 @@ def view(rid: str) -> dict:
             "consent_log": rec["consent_log"][-50:],
             "steps": steps,
             "draft_source": labels.get("draft_source"),
+            "draft_note": labels.get("draft_note") or "",
+            "sample": rec.get("sample") if isinstance(rec.get("sample"), dict) else None,
+            "languages": {"chosen": chosen, "fixed": rid == ORIGINAL, "rows": lang_rows,
+                          "lesson": lesson_codes,
+                          "waiting": [c for c in (chosen or []) if c not in lesson_codes]},
             "hands": hands,
             "has_3d": data_path(rid, "hands3d.json", aid).is_file(),
+            "outline": hands_outline_gate(),  # may the Hands step draw his hands: {"open", "why"}
             "job": ({k: v for k, v in job.items() if k != "epoch"} if isinstance(job, dict) else None),
             "ready": {
                 "clip": clip.is_file(), "steps": bool(steps),
                 "approved": sum(1 for s in steps if isinstance(s, dict) and s.get("reviewed") is True),
                 "steps_total": len(steps), "hands": bool(hands and hands["frames_with_hands"] > 0), "consent": ok,
+                "languages": rid == ORIGINAL or bool(chosen),
                 "owned": owned, "no_private": no_private,
                 "can_activate": rid != aid and not why, "why_not": why,
             },
-            "draft": {"allowed": not draft_why, "why_not": draft_why,
-                      "mode": "cloud" if draft_uses_cloud() else "local",
-                      "frames": frames, "cost_usd": cost if draft_uses_cloud() else 0},
+            "draft": {"allowed": not draft_why, "why_not": draft_why, "frames": frames, "cost_usd": cost,
+                      "saved": bool(pre)},
             "reaction": ({"url": media_url(reaction), "duration_s": (probe(reaction) or {}).get("duration_s")}
                          if reaction.is_file() else None),
             "thanks": thanks,
@@ -662,9 +759,9 @@ def run_ffmpeg(args: list, duration: float, progress, label: str) -> None:
         raise JobError(f"{label} did not work. {tail[:200]}".strip())
 
 
-def run_script(cmd: list, progress, label: str) -> list:
+def run_script(cmd: list, progress, label: str, env: dict | None = None) -> list:
     progress(None, label)
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=str(S.ROOT))
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=str(S.ROOT), env=env)
     errs = []
     reader = threading.Thread(target=lambda: errs.extend(p.stderr), daemon=True)
     reader.start()
@@ -709,18 +806,24 @@ def job_clip(rid: str, start: float, end: float, stereo_left: bool, progress) ->
     src = mdir(rid) / rec["upload"]["file"]
     tmp_clip = mdir(rid) / ".clip.tmp.mp4"
     tmp_poster = mdir(rid) / ".poster.tmp.jpg"
-    filters = (["crop=trunc(iw/4)*2:ih:0:0"] if stereo_left else []) + [SCALE_1280]
-    run_ffmpeg(["-ss", f"{start:.3f}", "-i", str(src), "-t", f"{end - start:.3f}", "-map", "0:v:0",
-                "-vf", ",".join(filters), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-                "-pix_fmt", "yuv420p", "-an", "-movflags", "+faststart", "-f", "mp4", str(tmp_clip)],
-               end - start, progress, "Cutting the clip")
+    pre = prebaked(rec)
+    if pre:  # a sample video is already a ready clip: copy it, no new encode
+        shutil.copyfile(src, tmp_clip)
+        shutil.copyfile(pre / "poster.jpg", tmp_poster)
+    else:
+        filters = (["crop=trunc(iw/4)*2:ih:0:0"] if stereo_left else []) + [SCALE_1280]
+        run_ffmpeg(["-ss", f"{start:.3f}", "-i", str(src), "-t", f"{end - start:.3f}", "-map", "0:v:0",
+                    "-vf", ",".join(filters), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+                    "-pix_fmt", "yuv420p", "-an", "-movflags", "+faststart", "-f", "mp4", str(tmp_clip)],
+                   end - start, progress, "Cutting the clip")
     info = probe(tmp_clip)
     if not info or not info["duration_s"]:
         raise JobError("The cut clip could not be read. Try a different part.")
     duration = info["duration_s"]
-    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{duration / 2:.3f}",
-                    "-i", str(tmp_clip), "-frames:v", "1", "-q:v", "3", str(tmp_poster)],
-                   capture_output=True, timeout=120)
+    if not pre:
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{duration / 2:.3f}",
+                        "-i", str(tmp_clip), "-frames:v", "1", "-q:v", "3", str(tmp_poster)],
+                       capture_output=True, timeout=120)
     with S.LOCK:
         aid = active_id()
         clip = media_path(rid, "clip.mp4", aid)
@@ -750,6 +853,23 @@ def job_clip(rid: str, start: float, end: float, stereo_left: bool, progress) ->
         apply_consent(rid, rec)
         if rid == aid:
             S.act_reset({})
+    if pre:  # a sample video: its saved hand tracking and robot poses are in at once, no button needed
+        got = []
+        try:
+            saved_hands(rid, pre)
+            got.append("hand tracking and robot poses")
+        except Exception:
+            pass  # the Hands step can still load them
+        try:
+            # Same rule as the Transcribe button: only once his consent allows it, and
+            # never over steps a person already has.
+            if view(rid)["draft"]["allowed"] and not (read_labels(rid) or {}).get("steps"):
+                saved_draft(rid, pre)
+                got.append("steps, captions and voices")
+        except Exception:
+            pass  # the Transcribe step can still load them
+        if got:
+            return f"Clip ready, {duration:.1f} seconds. Saved {' and '.join(got)} loaded"
     return f"Clip ready, {duration:.1f} seconds"
 
 
@@ -757,6 +877,9 @@ def job_hands(rid: str, progress) -> str:
     clip = media_path(rid, "clip.mp4")
     if not clip.is_file():
         raise JobError("Cut the clip first")
+    pre = prebaked(load_rec(rid))
+    if pre:
+        return saved_hands(rid, pre)
     tmp = data_path(rid, "hands.json").with_name(".hands.tmp.json")
     tmp.parent.mkdir(parents=True, exist_ok=True)
     script = os.environ.get("MUEKRU_HANDS_SCRIPT") or str(S.ROOT / "scripts" / "hands.py")
@@ -778,44 +901,109 @@ def job_hands(rid: str, progress) -> str:
             msg += ". Hand video for the learner's table made"
         except JobError as e:
             msg += f". The hand video for the table view was not made ({e})"
-    track = os.environ.get("MUEKRU_TRACK2D_SCRIPT") or str(S.ROOT / "scripts" / "track2d.py")
-    if track != "off" and st["frames_with_hands"] > 0:
-        try:
-            run_script([sys.executable, track, "--video", str(clip), "--hands", str(out),
-                        "--out", str(media_path(rid, "track2d.mp4")), "--progress"],
-                       progress, "Drawing 2D hand positions on the video")
-            msg += ". Hand positions drawn on the clip for the trainer"
-        except JobError as e:
-            msg += f". The trainer hand overlay was not made ({e})"
     return msg
+
+
+def saved_hands(rid: str, pre: Path) -> str:
+    """Copy a sample's saved hand tracking in: made earlier on this laptop with MediaPipe."""
+    with S.LOCK:
+        aid = active_id()
+        for name in ("hands.json", "hands_right.json", "hands3d.json", "robot.json"):
+            if (pre / name).is_file():
+                put_file(pre / name, data_path(rid, name, aid))
+        for name in ("hands_cutout.mp4", "hands_cutout.json"):
+            if (pre / name).is_file():
+                put_file(pre / name, media_path(rid, name, aid))
+        if (pre / "source").is_dir():
+            put_dir(pre / "source", media_path(rid, "source", aid))
+        st = hand_stats(data_path(rid, "hands.json", aid)) or {"frames_total": 0, "frames_with_hands": 0, "both": 0}
+        has_3d = data_path(rid, "hands3d.json", aid).is_file()
+    total = max(st["frames_total"], 1)
+    return (f"Saved hand tracking for this sample, loaded at once: hands in {100 * st['frames_with_hands'] / total:.0f}% "
+            f"of frames, both hands in {100 * st['both'] / total:.0f}%"
+            + (". 3D hands from the stereo cameras too" if has_3d else ""))
+
+
+def saved_voices(pre: Path) -> int:
+    """Copy the sample's saved computer voice clips into the shared clip folder, so
+    Listen plays at once. Clips are named by voice and text, so a clip only plays
+    for the exact words it was made from. Returns how many are in place."""
+    n = 0
+    for f in sorted((pre / "tts").glob("*.m4a")):
+        dst = S.TTS_DIR / f.name
+        try:
+            if not (dst.is_file() and dst.stat().st_size > 0):
+                put_file(f, dst)
+            n += 1
+        except OSError as e:
+            print(f"Saved voice clip {f.name} not copied: {e!r}", file=sys.stderr, flush=True)
+    return n
+
+
+def saved_draft(rid: str, pre: Path) -> str:
+    """A sample's saved draft: steps with times, in every language. Nothing is sent anywhere."""
+    saved = S.read_json(pre / "labels.json", None)
+    if not isinstance(saved, dict) or not isinstance(saved.get("steps"), list) or not saved["steps"]:
+        raise JobError("The saved draft for this sample is missing")
+    with S.LOCK:
+        labels = read_labels(rid)
+        if labels is None:
+            raise JobError("Prepare the video first")
+        labels["steps"] = saved["steps"]
+        labels["draft_source"] = "saved_sample"
+        labels["draft_note"] = saved.get("draft_note") or "Saved draft for this sample, made before today."
+        if saved.get("skill"):
+            labels["skill"] = saved["skill"]
+        picked = lang_choice(load_rec(rid))
+        sync_langs(load_rec(rid), labels)
+        S.write_json(data_path(rid, "labels.json"), labels)
+        apply_consent(rid, load_rec(rid))
+        voiced = saved_voices(pre)
+        for f in sorted((pre / "voice").glob("*.m4a")):  # recorded clips, e.g. Burmese: <lang>_<step id>.m4a
+            put_file(f, media_path(rid, "voice") / f.name)
+            voiced += 1
+        if rid == active_id():
+            S.act_reset({})
+            S.start_voice_warm()
+    n = len(saved["steps"])
+    spoken = f" Spoken steps saved too ({voiced} clips)." if voiced else ""
+    if picked is not None:
+        k = sum(1 for code in picked if code != "en" and all(S.step_text(x, code) for x in saved["steps"]))
+        langs = f"in English and the {k} language{'' if k == 1 else 's'} you picked"
+    else:
+        k = sum(1 for code in S.LANGS if code != "en" and all(S.step_text(x, code) for x in saved["steps"]))
+        langs = f"in English and {k} more languages"
+    return (f"Saved AI draft for this sample: {n} steps, {langs}.{spoken} "
+            "Nothing was sent. A person must check every step.")
 
 
 def job_draft(rid: str, progress) -> str:
     rec = load_rec(rid)
-    script = draft_script()
-    clip = media_path(rid, "clip.mp4")
-    labels = data_path(rid, "labels.json")
-    cmd = [sys.executable, script, "--video", str(clip), "--labels", str(labels), "--replace"]
+    pre = prebaked(rec)
+    if pre:
+        return saved_draft(rid, pre)
+    script = os.environ.get("MUEKRU_LABEL_SCRIPT") or str(S.ROOT / "scripts" / "label.py")
+    cmd = [sys.executable, script, "--video", str(media_path(rid, "clip.mp4")),
+           "--labels", str(data_path(rid, "labels.json")), "--send", "--owned", "--consent-ai", "--replace"]
     if rec.get("title"):
         cmd += ["--hint", rec["title"]]
-    if draft_uses_cloud():
-        cmd += ["--send", "--owned", "--consent-ai"]
-        run_script(cmd, progress, "Sending pictures to the AI model")
-        msg = "AI drafted"
-    else:
-        hands = data_path(rid, "hands.json")
-        if hands.is_file():
-            cmd += ["--hands", str(hands)]
-        cmd += ["--progress"]
-        run_script(cmd, progress, "Drafting steps on this laptop")
-        msg = "Local draft wrote"
+    env = dict(os.environ)
+    picked = lang_choice(rec)
+    if picked:  # draft straight into the languages picked on the step before
+        env["MUEKRU_LABEL_LANGS"] = ",".join(c for c in picked if c != "en")
+    run_script(cmd, progress, "Sending pictures to the AI model", env=env)
     with S.LOCK:
-        apply_consent(rid, load_rec(rid))  # his answers stay exactly as recorded
+        rec_now = load_rec(rid)
+        apply_consent(rid, rec_now)  # his answers stay exactly as recorded
+        labels = read_labels(rid)
+        if isinstance(labels, dict) and lang_choice(rec_now) is not None:
+            sync_langs(rec_now, labels)
+            S.write_json(data_path(rid, "labels.json"), labels)
         if rid == active_id():
             S.act_reset({})
             S.start_voice_warm()
     n = len((read_labels(rid) or {}).get("steps") or [])
-    return f"{msg} {n} steps. A person must check every step."
+    return f"AI drafted {n} steps. A person must check every step."
 
 
 def transcode_with_audio(src: Path, out: Path, progress, label: str) -> None:
@@ -924,6 +1112,9 @@ def upload_new(handler, query: dict) -> dict:
     rec["upload"] = {"name": name, "file": dest.name, "bytes": size, "duration_s": info["duration_s"],
                      "width": info["width"], "height": info["height"], "codec": info["codec"],
                      "fps": info["fps"], "playable": playable}
+    smp = match_sample(dest, size)
+    if smp:
+        rec["sample"] = {"id": smp["prebaked"], "title": smp.get("title") or "", "file": smp.get("file") or ""}
     with S.LOCK:
         save_rec(rec)
     if not playable:
@@ -1087,6 +1278,7 @@ def put_steps(rid: str, body: dict) -> dict:
             shutil.copy2(path, S.BACKUPS / f"labels-{rid}-{stamp}.json")
         labels["steps"] = steps
         labels.setdefault("draft_source", "manual")
+        sync_langs(load_rec(rid), labels)
         S.write_json(path, labels)
         if rid == aid:
             S.save_state(S.load_state(labels))  # drops ticks of steps that are gone
@@ -1114,14 +1306,6 @@ def post_clip(rid: str, body: dict) -> dict:
     return view(rid)
 
 
-def post_track2d(rid: str, _body: dict) -> dict:
-    out = media_path(rid, "track2d.mp4")
-    if out.is_file():
-        return view(rid)
-    start_job(rid, "track2d", lambda progress: job_track2d(rid, progress))
-    return view(rid)
-
-
 def post_hands(rid: str, _body: dict) -> dict:
     if not media_path(rid, "clip.mp4").is_file():
         raise err(409, "Cut the clip first")
@@ -1133,9 +1317,36 @@ def post_draft(rid: str, body: dict) -> dict:
     d = view(rid)["draft"]
     if not d["allowed"]:
         raise err(403, d["why_not"])
-    if draft_uses_cloud() and body.get("confirm") is not True:
+    if not d.get("saved") and body.get("confirm") is not True:
         raise err(403, "Tick that he agreed in writing to sending pictures to an AI service")
     start_job(rid, "draft", lambda progress: job_draft(rid, progress))
+    return view(rid)
+
+
+def post_languages(rid: str, body: dict) -> dict:
+    """Pick the languages this lesson is taught in, before or after the steps are drafted.
+    English, the source text, is always in. The AI draft then writes every picked language."""
+    if rid == ORIGINAL:
+        raise err(409, "The demo recording keeps its languages")
+    want = body.get("languages")
+    if not isinstance(want, list) or not all(isinstance(c, str) for c in want):
+        raise err(400, "languages must be a list of language codes")
+    bad = [c for c in want if c not in S.LANGS]
+    if bad:
+        raise err(400, "Unknown language: " + ", ".join(bad))
+    with S.LOCK:
+        rec = load_rec(rid)
+        job = rec.get("job")
+        if isinstance(job, dict) and job.get("state") == "running":
+            raise err(409, f"Wait for {JOB_NAMES.get(job.get('kind'), 'the current job')} to finish")
+        rec["languages"] = [c for c in S.LANGS if c in want or c == "en"]
+        save_rec(rec)
+        labels = read_labels(rid)
+        if isinstance(labels, dict):
+            sync_langs(rec, labels)
+            S.write_json(data_path(rid, "labels.json"), labels)
+    if rid == active_id():
+        S.start_voice_warm()
     return view(rid)
 
 
@@ -1213,7 +1424,7 @@ def post_thanks_delete(rid: str, body: dict) -> dict:
 
 
 POST_ACTIONS = {
-    "clip": post_clip, "hands": post_hands, "track2d": post_track2d, "draft": post_draft, "activate": post_activate,
+    "clip": post_clip, "hands": post_hands, "draft": post_draft, "activate": post_activate, "languages": post_languages,
     "delete": post_delete, "reaction/delete": post_reaction_delete, "thanks/delete": post_thanks_delete,
 }
 
@@ -1231,9 +1442,15 @@ def route(handler, method: str, path: str, query: dict):
             # a summary only; hand coordinates are robot data, behind the robot gate
             p = data_path(rid, "hands.json")
             return hands_summary(p) if p.is_file() else hands_summary(Path("/nonexistent"))
-        if parts[1:] == ["hands", "preview"]:
-            p = data_path(rid, "hands.json")
-            return hands_preview(p) if p.is_file() else hands_preview(Path("/nonexistent"))
+        if parts[1:] == ["voice"]:
+            return rec_voice(rid, query)
+        if parts[1:] == ["hands", "outline"]:
+            # Hand points are robot data: for every recording, the one in the lesson or one
+            # still being added, they follow the robot gate exactly like /api/hands.
+            g = hands_outline_gate()
+            if not g["open"]:
+                raise err(403, g["why"])
+            return hands_outline(data_path(rid, "hands.json"))
     elif method == "POST":
         if parts == ["upload"]:
             return upload_new(handler, query)

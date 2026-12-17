@@ -37,6 +37,13 @@ def main() -> int:
     steps = [{"id": i + 1, "start": round(i * third, 2), "end": round(duration if i == 2 else (i + 1) * third, 2),
               "en": f"Fake step {i + 1}", "th": "", "my": "", "check": "Looks right", "check_th": "",
               "th_status": "draft", "my_status": "draft", "reviewed": False} for i in range(3)]
+    # Like scripts/label.py: with MUEKRU_LABEL_LANGS set, write every picked language, Thai always.
+    picked = [c.strip() for c in os.environ.get("MUEKRU_LABEL_LANGS", "").split(",") if c.strip()]
+    if picked:
+        for i, st in enumerate(steps):
+            for code in ["th"] + [c for c in picked if c != "th"]:
+                st[code] = f"ทดสอบ {i + 1}" if code == "th" else f"({code}) fake step {i + 1}"
+                st[f"{code}_status"] = "draft"
     labels = dict(old)
     labels.update({"skill": "fake_skill", "title_en": args.hint or old.get("title_en", ""),
                    "draft_source": "fake", "draft_note": "Made by tests/fake_label.py. Nothing was sent anywhere.",

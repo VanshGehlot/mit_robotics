@@ -10,3 +10,5 @@ proof/
 *.pptx
 pitch/render/
 pitch/assets/poster.jpg
+# Wi-Fi name, password and laptop address for the room devices. Never committed.
+firmware/*/secrets.h
