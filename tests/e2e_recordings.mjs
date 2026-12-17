@@ -22,7 +22,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const PY = existsSync(join(ROOT, ".venv/bin/python")) ? join(ROOT, ".venv/bin/python") : "python3";
-const PORT = 8796;
+const PORT = Number(process.env.MUEKRU_REC_TEST_PORT || 8796);
 const PREVIEW_DATA = process.env.MUEKRU_PREVIEW_DATA || "/tmp/muekru_preview/data";
 const SHOTS = "/tmp/muekru_clips";
 const cleanups = [];
@@ -83,7 +83,7 @@ async function main() {
   const server = spawn(PY, [join(ROOT, "app/server.py"), "--port", String(PORT), "--rehearsal"], {
     cwd: ROOT, stdio: ["ignore", "pipe", "pipe"],
     env: { ...process.env, MUEKRU_DATA_DIR: data, MUEKRU_MEDIA_DIR: media, MUEKRU_TTS: "off",
-      MUEKRU_DRAFT_SCRIPT: join(ROOT, "tests/fake_draft.py"), MUEKRU_FREE_MARGIN: "0" },
+      MUEKRU_LABEL_SCRIPT: join(ROOT, "tests/fake_label.py"), MUEKRU_FREE_MARGIN: "0" },
   });
   server.stdout.on("data", (b) => log.push(b.toString()));
   server.stderr.on("data", (b) => log.push(b.toString()));

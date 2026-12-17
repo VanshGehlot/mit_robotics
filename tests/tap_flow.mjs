@@ -313,7 +313,7 @@ async function main() {
 
   // ---- A. with the switch OFF, nothing changes
   let srv = await startServer({ tap: false });
-  let page = await newPage(cdp, `${BASE}/`);
+  let page = await newPage(cdp, `${BASE}/lesson`);
   let baseline = null;
   await check("T01", "Off by default: the state says off, every tap route answers off", async () => {
     const s = (await api("/api/state")).json;
@@ -347,7 +347,7 @@ async function main() {
   const band = await startBand();
   srv = await startServer({ tap: true, env: { MUEKRU_TAP_FAKE: "seq:not_yet,right,cant_tell", MUEKRU_TAP_FAKE_GUARD: "clear",
     MUEKRU_BAND_PORT: band.port, MUEKRU_TAP_KEY: FAKE_KEY } });
-  page = await newPage(cdp, `${BASE}/`);
+  page = await newPage(cdp, `${BASE}/lesson`);
   const table = await newPage(cdp, `${BASE}/static/table.html`);
 
   await check("T05", "On: the label shows on screen 3, and the band is found", async () => {

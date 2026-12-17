@@ -229,3 +229,63 @@ body.touring #home { display: none; }
   .t-try .btn.primary { animation: none; }
   .path, .btn .arr { transition: none; }
 }
+.hero-off[hidden], .note[hidden] { display: none; }
+
+/* ================================================================ One screen (12-17 night)
+   The home page fits on one screen with no scrolling: a canvas 1080 design px tall, as wide as
+   the window's shape, scaled to the window by fit() in start.js. Five columns: the hero, your
+   part and the gate, how it works and the ask, the tools, what is real today. */
+html, body { height: 100%; overflow: clip; }
+body { min-height: 0; }
+#canvas { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; transform-origin: 0 0; display: flex; flex-direction: column; overflow: clip; }
+#canvas > .top { position: relative; flex: none; }
+#tour { inset: calc(64px * var(--s, 1)) 0 0 0; }
+#home { flex: 1 1 auto; min-height: 0; width: 100%; max-width: none; margin: 0; padding: 24px 30px 24px;
+  display: grid; grid-template-columns: minmax(0, 1.3fr) repeat(4, minmax(0, 1fr)); gap: 26px; align-items: start; }
+#home .col { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+#home h2 { font-size: 22px; margin: 0 0 12px; }
+
+#home .hero { display: flex; flex-direction: column; gap: 20px; padding: 0; border: 0; }
+#home .kicker { font-size: 15px; margin-bottom: 6px; }
+#home .hero h1 { font-size: 52px; }
+#home .hero .lede { font-size: 19px; margin-top: 12px; }
+#home .cta { margin-top: 18px; gap: 10px; }
+#home .cta .btn.big { font-size: 18px; padding: 14px 20px; }
+#home .trust { margin-top: 16px; gap: 6px 16px; }
+#home .trust li { font-size: 15px; }
+#home .media-box { border-radius: 14px; }
+#home .media-tag { font-size: 13px; left: 10px; top: 10px; padding: 5px 10px; }
+#home .students { gap: 10px; }
+#home .stu { padding: 10px 14px; border-radius: 12px; }
+#home .stu-k { font-size: 12px; }
+#home .stu b { font-size: 19px; }
+#home .stu-n { font-size: 13px; }
+
+#home .paths, #home .block { padding: 0; }
+#home .path-grid { grid-template-columns: 1fr; gap: 10px; }
+#home .path { padding: 14px 18px; border-radius: 14px; gap: 4px; }
+#home .path-k { font-size: 13px; }
+#home .path b { font-size: 21px; }
+#home .path-d { font-size: 15px; line-height: 1.4; }
+#home .path .go { margin-top: 2px; font-size: 16px; }
+#home .gate { margin: 0; grid-template-columns: 1fr; gap: 12px; padding: 18px 20px; border-radius: 14px; }
+#home .gate .kicker { margin-bottom: 8px; }
+#home .gate code { font-size: 19px; }
+#home .gate p { font-size: 15px; line-height: 1.45; }
+#home .gate-now { font-size: 15px; padding: 8px 12px; max-width: none; }
+
+#home .flow { grid-template-columns: 1fr; gap: 8px; }
+#home .flow li { min-height: 0; padding: 10px 14px; gap: 4px; border-radius: 12px; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-items: baseline; }
+#home .flow .n { font-size: 13px; }
+#home .flow .name { font-size: 18px; }
+#home .flow .what { grid-column: 1 / -1; font-size: 15px; line-height: 1.35; }
+#home .flow .now { grid-column: 1 / -1; justify-self: start; margin-top: 2px; font-size: 13px; padding: 3px 8px; }
+#home .ask { margin: 0; flex-direction: column; align-items: flex-start; gap: 12px; padding: 18px 20px; border-radius: 14px; }
+#home .ask h2 { font-size: 23px; }
+#home .ask p { font-size: 15px; }
+#home .ask .btn.big { font-size: 18px; padding: 14px 20px; }
+
+#home .tools, #home .honest { gap: 8px; }
+#home .tools li, #home .honest li { padding: 10px 14px; font-size: 15px; line-height: 1.4; border-radius: 10px; }
+#home .honest li b { min-width: 0; margin-right: 6px; font-size: 12px; }
+

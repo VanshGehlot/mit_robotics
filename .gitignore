@@ -10,3 +10,7 @@ proof/
 *.pptx
 pitch/render/
 pitch/assets/poster.jpg
+# Sample work videos and their saved results stay on the laptop. Only the empty list and this note are committed.
+app/static/samples/*
+!app/static/samples/samples.json
+!app/static/samples/README.md

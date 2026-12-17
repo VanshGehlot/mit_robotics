@@ -29,17 +29,20 @@
   }
 
   const JOB_LABEL = {
-    preview: "Making a preview", clip: "Preparing the video", hands: "Finding trainer hands",
-    draft: "Drafting steps with AI on this laptop",
+    preview: "Making a preview", clip: "Preparing the video", hands: "Finding his hands",
+    draft: "Drafting the steps",
   };
 
+  // The same 8 steps, in the same order, as Add a recording (onboard.js STEPS).
   const STEPS = [
     { n: 1, done: (r) => !!(r.ready && r.ready.clip) && !!(r.title || "").trim() },
-    { n: 2, done: (r) => !!(r.ready && r.ready.hands) },
-    { n: 3, done: (r) => !!(r.ready && r.ready.steps && r.ready.steps_total > 0 && r.ready.approved === r.ready.steps_total) },
-    { n: 4, done: (r) => !!(r.consent_confirmed && r.checks && r.checks.owned && r.checks.no_private) },
-    { n: 5, done: (r) => !!((r.ready || {}).can_activate || r.active) },
-    { n: 6, done: (r) => !!r.active },
+    { n: 2, done: (r) => !!(r.consent_confirmed && r.checks && r.checks.owned && r.checks.no_private) },
+    { n: 3, done: (r) => !!(r.ready && r.ready.hands) },
+    { n: 4, done: (r) => !!(r.ready && r.ready.languages) },
+    { n: 5, done: (r) => !!(r.ready && r.ready.steps && r.ready.steps_total > 0) },
+    { n: 6, done: (r) => !!(r.ready && r.ready.steps && r.ready.steps_total > 0 && r.ready.approved === r.ready.steps_total) },
+    { n: 7, done: (r) => !!((r.ready || {}).can_activate || r.active) },
+    { n: 8, done: (r) => !!r.active },
   ];
 
   function firstNeeded(r) {
@@ -54,6 +57,8 @@
     const rd = r.ready || {};
     if (!rd.clip) return r.upload || r.is_original ? "Video added" : "Needs a video";
     if (!rd.consent) return "Needs consent";
+    if (!rd.hands) return "Needs hand tracking";
+    if (!rd.languages) return "Needs languages";
     if (!rd.steps) return "Needs steps";
     if (rd.steps_total && rd.approved < rd.steps_total) return `Steps approved: ${rd.approved} of ${rd.steps_total}`;
     if (!rd.owned || !rd.no_private) return "Needs the two checks";

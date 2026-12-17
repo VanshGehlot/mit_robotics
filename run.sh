@@ -19,7 +19,8 @@ set -eu
 cd "$(dirname "$0")"
 
 PORT=8790
-URL="http://127.0.0.1:$PORT"
+BASE="http://127.0.0.1:$PORT"
+URL="$BASE/lesson"
 OPEN=1
 KIOSK=0
 SERVER_ARGS=""
@@ -51,7 +52,7 @@ open_page() {
   fi
 }
 
-if curl -fs "$URL/api/health" >/dev/null 2>&1; then
+if curl -fs "$BASE/api/health" >/dev/null 2>&1; then
   echo "MueKru is already running at $URL"
   [ "$OPEN" = 1 ] && open_page
   exit 0
@@ -64,7 +65,7 @@ trap 'kill "$PID" 2>/dev/null; wait "$PID" 2>/dev/null; echo; echo "MueKru stopp
 
 ready=0
 for _ in $(seq 1 100); do
-  if curl -fs "$URL/api/health" >/dev/null 2>&1; then ready=1; break; fi
+  if curl -fs "$BASE/api/health" >/dev/null 2>&1; then ready=1; break; fi
   if ! kill -0 "$PID" 2>/dev/null; then break; fi
   sleep 0.1
 done

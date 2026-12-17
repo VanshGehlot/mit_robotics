@@ -10,7 +10,7 @@
 </head>
 <body>
   <header class="bar">
-    <div class="brand">MueKru <span lang="th">มือครู</span> <em>Test a learner</em></div>
+    <div class="brand">MueKru <span lang="th">มือครู</span> <em>Test a learner</em><small class="sub">One learner at a time, left to right. The trainer decides every step.</small></div>
     <div class="bar-right">
       <span class="mode" id="mode"></span>
       <a class="pill ghost" href="/tests">All results</a>
@@ -19,9 +19,6 @@
   </header>
 
   <main class="flow">
-    <p class="lead">One learner at a time. Work down the page: check the kit, score a try before the lesson,
-      teach on screen 3, score the try after, save. The trainer decides every step. The camera and the
-      wristband only help.</p>
 
     <!-- 1. kit -->
     <section class="card" id="c-kit">
@@ -60,10 +57,8 @@
     <section class="card" id="c-lesson">
       <div class="num">3</div>
       <div class="body">
-        <h2>The lesson and the try after</h2>
-        <p class="hint">Start the lesson: the big screen goes to screen 3 in their language and the clock starts.
-          They watch his hands, then do the task. Tick each step they do right (T on screen 3).
-          If the camera is set up, press Space there to check the part: the wristband taps "not yet".</p>
+        <h2>Lesson and try after</h2>
+        <p class="hint">The big screen goes to screen 3 in their language and the clock starts. Tick each step they do right (here or T on screen 3).</p>
         <div class="row">
           <button class="pill big" id="btn-start">Start the lesson</button>
           <span class="clock" id="clock"></span>

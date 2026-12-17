@@ -14,6 +14,7 @@ const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const PY = existsSync(join(ROOT, ".venv/bin/python")) ? join(ROOT, ".venv/bin/python") : "python3";
 const REH = Number(process.env.MUEKRU_START_TEST_PORT || 8815);
 const LIVE = REH + 1;
+const ALWAYS = REH + 2;
 const PREVIEW = process.env.MUEKRU_PREVIEW_DATA || "/tmp/muekru_preview/data";
 const PREVIEW_MEDIA = process.env.MUEKRU_PREVIEW_MEDIA || "/tmp/muekru_preview/media";
 
@@ -97,7 +98,8 @@ class Page {
   }
   async goto(url) {
     await this.send("Page.navigate", { url });
-    await this.waitFor("document.readyState === 'complete'", 10000, `load ${url}`);
+    const base = url.split("#")[0];
+    await this.waitFor(`location.href.split('#')[0] === ${JSON.stringify(base)} && document.readyState === 'complete'`, 10000, `load ${url}`);
   }
   async shot(file) {
     const { data } = await this.send("Page.captureScreenshot", { format: "png" });
@@ -163,7 +165,7 @@ async function waitState(port, pred, timeout = 5000) {
     await sleep(100);
   }
 }
-const text = (id) => `(document.getElementById(${JSON.stringify(id)}) || {}).textContent || ''`;
+const text = (id) => `((document.getElementById(${JSON.stringify(id)}) || {}).textContent || '')`;
 const framePath = "(() => { try { const l = document.getElementById('frame').contentWindow.location; return l.pathname + l.hash; } catch (e) { return ''; } })()";
 // the Robot lab keeps its view in the hash, so compare its path only
 const framePathname = "(() => { try { return document.getElementById('frame').contentWindow.location.pathname; } catch (e) { return ''; } })()";
@@ -185,7 +187,7 @@ async function main() {
   // ---------------- rehearsal copy
   await page.goto(`${R}/static/start.html`);
   await check("H1", "Home shows the mode, the six parts, the tools and what is real", async () => {
-    await page.waitFor(`${text("mode")}.includes('Rehearsal')`, 6000, "mode pill");
+    await page.waitFor(`${text("mode")}.includes('Rehearsal') && document.querySelectorAll('#flow li').length === 6`, 8000, "mode pill and parts");
     const v = await page.eval(`({
       mode: ${text("mode")},
       parts: document.querySelectorAll('#flow li').length,
@@ -196,12 +198,19 @@ async function main() {
     return [v.parts === 6 && v.nows.every(Boolean) && v.honest.includes("We have not trained a robot") && v.tools.length >= 5,
       `mode "${v.mode}"; parts ${v.parts}: ${v.nows.join(" | ")}; tools ${v.tools.length}`];
   });
+  await check("H2", "Hero plays his real video and shows both students live", async () => {
+    await page.waitFor("(() => { const v = document.getElementById('hero-video'); return v && v.readyState >= 2; })()", 8000, "hero video");
+    const v = await page.eval(`({ person: ${text("h-person-v")}, robot: ${text("h-robot-v")}, robotNote: ${text("h-robot-n")}, gate: ${text("gate-now")}, paths: document.querySelectorAll('.path').length,
+      offShown: getComputedStyle(document.getElementById('hero-off')).display !== 'none' })`);
+    return [v.person === "Learning" && v.robot === "Locked" && v.paths === 3 && v.gate.startsWith("Right now") && !v.offShown,
+      `person "${v.person}"; robot "${v.robot}" (${v.robotNote}); paths ${v.paths}; gate "${v.gate}"`];
+  });
   await sleep(600);
   await page.shot("proof/start_home.png");
 
   await check("T1", "Guided tour opens on the real app at screen 1", async () => {
     await page.eval("document.getElementById('go-tour').click()");
-    await page.waitFor(`${framePath} === '/'`, 6000, "frame on /");
+    await page.waitFor(`${framePath} === '/lesson'`, 6000, "frame on /");
     const s = await waitState(REH, (x) => x.state.screen === 1);
     const k = await page.eval(text("t-kicker"));
     return [s.state.screen === 1 && k.startsWith("1 of 12"), `kicker "${k}"; frame ${await page.eval(framePath)}; screen ${s.state.screen}`];
@@ -218,8 +227,20 @@ async function main() {
     await page.waitFor(clickText("Tick the next step"), 4000, "tick button");
     const s = await waitState(REH, (x) => x.state.ticks.length === before.state.ticks.length + 1);
     await page.waitFor(`${text("t-msg")}.startsWith('Ticked')`, 4000, "ticked message");
-    return [s.state.ticks.length === 1 && s.state.screen === 3, `ticks ${JSON.stringify(s.state.ticks)}; step now ${s.state.step}; msg "${await page.eval(text("t-msg"))}"`];
+    return [s.state.ticks.length === 1 && s.state.screen === 3, `screen ${s.state.screen} (before ${before.state.screen}); kicker "${await page.eval(text("t-kicker"))}"; ticks ${JSON.stringify(s.state.ticks)}; step now ${s.state.step}; msg "${await page.eval(text("t-msg"))}"`];
   });
+  await check("T3b", "A gold box in the app points at the trainer's checklist", async () => {
+    const r = await page.waitFor(`(() => {
+      const d = document.getElementById('frame').contentDocument;
+      const box = d && d.getElementById('mk-spot'); const c = d && d.getElementById('checklist');
+      if (!box || box.style.display === 'none' || !c) return null;
+      const a = box.getBoundingClientRect(), b = c.getBoundingClientRect();
+      return { inside: a.left <= b.left && a.top <= b.top && a.right >= b.right && a.bottom >= b.bottom, w: Math.round(a.width), h: Math.round(a.height) };
+    })()`, 5000, "spotlight");
+    return [r.inside, `spotlight ${r.w} x ${r.h} px around #checklist`];
+  });
+  await sleep(400);
+  await page.shot("proof/start_tour_spot.png");
   await check("T4", "Tick every step opens the Robot lab, shown in the frame", async () => {
     await page.eval("document.getElementById('t-next').click()");
     await page.waitFor(`${framePathname} === '/static/lab.html'`, 6000, "lab in frame");
@@ -243,7 +264,7 @@ async function main() {
     await page.eval("document.getElementById('t-next').click()");
     await page.waitFor(`${framePathname} === '/static/lab.html'`, 6000, "lab in frame");
     await page.eval("document.getElementById('t-next').click()");
-    await page.waitFor(`${framePath} === '/'`, 6000, "app in frame");
+    await page.waitFor(`${framePath} === '/lesson'`, 6000, "app in frame");
     const w = await waitState(REH, (x) => x.state.screen === 4);
     await page.eval("document.getElementById('t-next').click()");
     const t = await waitState(REH, (x) => x.state.screen === 5);
@@ -273,7 +294,8 @@ async function main() {
     return [true, "part 3 from #tour-3, ArrowRight to part 4, Esc closed it"];
   });
 
-  // ---------------- live copy
+  // ---------------- live copy (its data is a copy of 8791's, so start it on screen 1)
+  await api(LIVE, "/api/screen", "POST", { screen: 1 });
   await page.goto(`${L}/static/start.html`);
   await check("L1", "Live: the home page says so and never moves the shared screen", async () => {
     await page.waitFor(`${text("mode")}.startsWith('Live')`, 6000, "live pill");
@@ -313,6 +335,23 @@ async function main() {
     return [s.state.ticks.length === 0 && (s.taught_count || 0) === 0 && bad.length === 0,
       `ticks ${s.state.ticks.length}; taught ${s.taught_count}; POSTs to the live copy: ${posts.join(", ") || "none"}`];
   });
+  await startServer(ALWAYS, ["--robots-always-open", "--stage"]);
+  const A = `http://127.0.0.1:${ALWAYS}`;
+  await page.goto(`${A}/static/start.html#tour-7`);
+  await check("A1", "Always-open copy: the tour says so and offers no fake Robots off", async () => {
+    await page.waitFor(`${text("t-kicker")}.startsWith('7 of 12')`, 6000, "part 7");
+    await page.waitFor(`${text("mode")}.includes('open for practice')`, 6000, "mode pill");
+    const v = await page.eval(`({ body: ${text("t-body")}, buttons: [...document.querySelectorAll('#t-try button')].map((b) => b.textContent), mode: ${text("mode")} })`);
+    const hasField = (await state(ALWAYS)).robots_always_open === true;
+    const ok = !v.body.includes("locks at once. The download closes too.\n") && (hasField ? v.buttons.length === 0 && v.body.includes("set to stay open") : true);
+    return [ok, `mode "${v.mode}"; buttons [${v.buttons.join(", ")}]; server says always open: ${hasField}; body "${v.body.slice(0, 90)}..."`];
+  });
+  await check("A2", "Always-open copy: the home page never claims a person passed", async () => {
+    await page.goto(`${A}/static/start.html`);
+    await page.waitFor(`${text("h-robot-v")} === 'Open for practice'`, 6000, "robot chip");
+    const v = await page.eval(`({ gate: ${text("gate-now")}, honest: ${text("honest")} })`);
+    return [v.gate.includes("without a pass") && v.honest.includes("opens without a pass"), `gate "${v.gate}"`];
+  });
   await check("G1", "Nothing leaves this laptop, and start.js threw nothing", async () => {
     const outside = page.requests.filter((r) => !/^(http:\/\/127\.0\.0\.1:|data:|blob:|about:)/.test(r.url));
     const ours = page.exceptions.filter((e) => e.includes("start.js"));
@@ -334,12 +373,12 @@ const passed = results.filter((r) => r.ok).length;
 const md = [
   "# Start here page and guided tour: browser test",
   "",
-  `Run ${new Date().toISOString()} on throwaway copies of the preview data (rehearsal on ${REH}, live on ${LIVE}).`,
+  `Run ${new Date().toISOString()} on throwaway copies of the preview data (rehearsal on ${REH}, live on ${LIVE}, always-open rehearsal on ${ALWAYS}).`,
   `Result: ${passed} passed, ${results.length - passed} failed.`,
   "",
   ...results.map((r) => `- ${r.ok ? "PASS" : "FAIL"} ${r.id} ${r.name}: ${r.detail}`),
   "",
-  "Screenshots: proof/start_home.png, proof/start_tour_open.png, proof/start_tour_live.png.",
+  "Screenshots: proof/start_home.png, proof/start_tour_spot.png, proof/start_tour_open.png, proof/start_tour_live.png.",
   "",
 ].join("\n");
 writeFileSync(join(ROOT, "proof/start_flow.md"), md);

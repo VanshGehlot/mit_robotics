@@ -6,7 +6,7 @@
 // It needs a TEST server already running with temp data and the fake label
 // script, never the real app on 8790 or the preview on 8791:
 //   MUEKRU_DATA_DIR=<tmp>/data MUEKRU_MEDIA_DIR=<tmp>/media MUEKRU_TTS=off MUEKRU_FREE_MARGIN=0 \
-//   MUEKRU_DRAFT_SCRIPT=$PWD/tests/fake_draft.py .venv/bin/python app/server.py --port 8794 --rehearsal
+//   MUEKRU_LABEL_SCRIPT=$PWD/tests/fake_label.py .venv/bin/python app/server.py --port 8794 --rehearsal
 // and synthetic videos made with ffmpeg in MUEKRU_TEST_VIDEOS (default /tmp/muekru_test):
 //   t.mp4 (20 s 1280x720), st.mp4 (20 s 2560x720 side by side), r.mp4 (5 s with a sine tone).
 // Chrome runs behind a dead proxy, so nothing can load from the internet, and
@@ -216,60 +216,108 @@ async function main() {
   ok("title saves by PUT", true);
   ok("step header shows the title", await page.waitFor(`/Test skill: fit a part/.test(document.querySelector('#step-card .eyebrow')?.innerText || '')`, 6000, "title in header"));
 
-  // 2. hands
+  // 3. consent
   await page.click("#btn-next");
-  await page.waitFor(`/Hands detection/.test(document.querySelector('#step-card h2')?.innerText || '')`, 5000, "hands step");
+  await page.waitFor(`!!document.querySelector('#c-by')`, 5000, "consent form");
+  await page.type("#c-by", "Field team lead");
+  await page.type("#c-on", "2026-12-16");
+  await page.check("#c-signed");
+  for (const [q, v] of [["people", "yes"], ["ai", "yes"], ["robots", "yes"], ["face", "no"]]) {
+    await page.click(`.tri[data-q="${q}"] button[data-v="${v}"]`);
+    await sleep(150);
+  }
+  await page.type("#c-share", "15");
+  await page.check("#c-owned");
+  await page.check("#c-private");
+  const cons = await waitRec(id, (r) => r.consent_confirmed && r.checks.owned && r.checks.no_private && r.consent.share_pct === 15, 8000, "consent saved");
+  ok("consent answers, checks and share save", cons.consent_confirmed, JSON.stringify(cons.consent));
+  ok("face no keeps hands only", cons.worker.display === "hands_only" && !cons.worker.name, JSON.stringify(cons.worker));
+  await page.waitFor(`/Consent complete/.test(document.querySelector('#c-status').innerText)`, 6000, "consent complete line");
+  ok("consent log lists the changes", (await page.eval(`document.querySelectorAll('#c-log li').length`)) >= 5);
+  await page.shot("onboard_04_consent.png");
+
+  // 4. hands
+  await page.click("#btn-next");
+  await page.waitFor(`!!document.querySelector('#btn-hands')`, 5000, "hands step");
+  await page.click("#btn-hands");
   const hd = await waitRec(id, (r) => r.hands && (!r.job || r.job.state !== "running"), 180000, "hands found");
   ok("hand finding runs locally and reports", !!hd.hands, JSON.stringify(hd.hands));
-  await page.waitFor(`/Hands found/.test(document.querySelector('#hands-result').innerText)`, 8000, "hands result line");
+  await page.waitFor(`/Hands found in/.test(document.querySelector('#hands-result').innerText)`, 8000, "hands result line");
   ok("hands result line", true, await page.eval(`document.querySelector('#hands-result').innerText`));
-  await page.shot("onboard_04_hands.png");
+  await page.shot("onboard_05_hands.png");
 
-  // 3. steps: auto local draft, then edit and approve
+  // 4. languages, picked before there are any steps
   await page.click("#btn-next");
-  await page.waitFor(`/Drafting steps with AI|Starting AI step draft/.test(document.querySelector('#draft-result')?.innerText || '')`, 8000, "draft started");
-  const dr = await waitRec(id, (r) => r.steps.length === 3 && (!r.job || r.job.state !== "running"), 30000, "local draft");
-  await page.waitFor(`/step.*drafted by AI/.test(document.querySelector('#draft-result').innerText)`, 8000, "draft result line");
-  await page.waitFor(`document.querySelectorAll('#srows .srow').length === 3`, 8000, "3 step rows");
+  await page.waitFor(`document.querySelectorAll('#lang-groups .lang-opt').length >= 15`, 5000, "languages step");
+  ok("before transcribing, every language can be picked", await page.eval(`[...document.querySelectorAll('#lang-groups .lang-opt')].filter((b) => b.dataset.code !== 'en').every((b) => !b.disabled)`));
+  await page.click(`#lang-groups .lang-opt[data-code="my"]`); // the start pick is Thai, Burmese and English
+  await page.click("#btn-save-langs");
+  const lg = await waitRec(id, (r) => r.languages && (r.languages.chosen || []).join() === "th,en", 6000, "languages saved");
+  ok("the language choice saves before there are steps", !!lg, JSON.stringify(lg.languages.chosen));
+  await page.shot("onboard_05c_languages.png");
+
+  // 5. transcribe: fake draft into the picked language, then edit and approve
+  await page.click("#btn-next");
+  await page.waitFor(`!!document.querySelector('#btn-draft')`, 5000, "transcribe step");
+  ok("Send is disabled until the agreement box is ticked", await page.eval(`document.querySelector('#btn-draft').disabled`));
+  await page.check("#draft-agree");
+  // The page may still hold the finished hands job as running until its next poll.
+  // Click only once the button is really enabled, or the click does nothing.
+  await page.waitFor(`!document.querySelector('#btn-draft').disabled`, 10000, "Send button enabled");
+  await page.click("#btn-draft");
+  const dr = await waitRec(id, (r) => r.steps.length === 3 && (!r.job || r.job.state !== "running"), 30000, "fake draft");
   ok("fake draft writes 3 steps", dr.draft_source === "fake", dr.steps.map((s) => s.en).join(", "));
+  ok("the draft is written in the picked language, so Thai joins the lesson",
+    dr.steps.every((s) => (s.th || "").trim()) && (dr.languages.lesson || []).join() === "th,en", JSON.stringify(dr.languages.lesson));
+  await page.waitFor(`document.querySelectorAll('#tx-steps .tx-step').length === 3`, 8000, "3 transcribed steps listed");
+  ok("the transcription step lists the 3 drafted steps", true);
+  await page.shot("onboard_05b_transcribe.png");
+  // 6. check the steps
+  await page.click("#btn-next");
   await page.waitFor(`document.querySelectorAll('#srows .srow').length === 3`, 8000, "3 step rows");
   // a new empty step must be refused before saving
   await page.click("#btn-add-step");
   ok("Add step works even when the draft fills the whole clip", (await page.eval(`document.querySelectorAll('#srows .srow').length`)) === 4);
-  await sleep(600);
+  await page.click("#btn-save-steps");
   ok("empty English is caught before saving", /write the instruction in English/.test(await page.eval(`document.querySelector('#steps-err').innerText`)));
   // delete the blank row
   await page.eval(`[...document.querySelectorAll('#srows .srow')].find((r) => !r.querySelector('.s-en').value).querySelector('button[title="Delete this step"]').click()`);
   ok("deleting the blank row leaves the 3 drafted steps", (await page.eval(`document.querySelectorAll('#srows .srow').length`)) === 3);
   await page.eval(`(() => { const th = document.querySelector('#srows .srow .s-th'); th.value = 'ทดสอบ'; th.dispatchEvent(new Event('input', {bubbles:true})); return true; })()`);
   await page.eval(`document.querySelectorAll('#srows .s-ok').forEach((c) => { if (!c.checked) c.click(); })`);
-  await sleep(600);
+  await page.click("#btn-save-steps");
   const sv = await waitRec(id, (r) => r.steps.length === 3 && r.steps.every((s) => s.reviewed), 8000, "steps saved");
   ok("edited steps save, all approved, Thai kept, my fields kept", sv.steps[0].th === "ทดสอบ" && sv.steps.every((s) => "my" in s && "check_th" in s), JSON.stringify(sv.steps[0]));
-  ok("steps step has no extra speed or full screen row", await page.eval(`!document.querySelector('#step-card .ctrl')`));
-  await page.shot("onboard_05_steps.png");
+  // slow motion
+  await page.click(`#step-card .ctrl .seg.speed button[data-rate="0.5"]`);
+  ok("0.5x slows every player on the page", await page.eval(`[...document.querySelectorAll('#step-card video')].every((v) => v.playbackRate === 0.5)`));
+  const fs = await page.eval(`(async () => { const s = document.querySelector('#step-card .stage'); try { await s.requestFullscreen(); const on = document.fullscreenElement === s; await document.exitFullscreen(); return on ? "entered" : "not entered"; } catch (e) { return "refused: " + e.message; } })()`);
+  ok("full screen works on the player stage", fs === "entered", fs);
+  await page.click(`#step-card .ctrl .seg.speed button[data-rate="1"]`);
+  await page.shot("onboard_06_steps.png");
 
-  // 4. consent
+  // 7. review: the steps the way the lesson shows them
   await page.click("#btn-next");
-  await page.waitFor(`!!document.querySelector('#c-on')`, 5000, "consent form");
-  await page.type("#c-on", "2026-12-16");
-  for (const [q, v] of [["people", "yes"], ["ai", "yes"], ["robots", "yes"], ["face", "no"]]) {
-    await page.click(`.tri[data-q="${q}"] button[data-v="${v}"]`);
-    await sleep(150);
-  }
-  await page.check("#c-owned");
-  await page.check("#c-private");
-  const cons = await waitRec(id, (r) => r.consent_confirmed && r.checks.owned && r.checks.no_private, 8000, "consent saved");
-  ok("consent answers, checks and share save", cons.consent_confirmed, JSON.stringify(cons.consent));
-  ok("face no keeps hands only", cons.worker.display === "hands_only" && !cons.worker.name, JSON.stringify(cons.worker));
-  await page.waitFor(`/Consent complete/.test(document.querySelector('#c-status').innerText)`, 6000, "consent complete line");
-  await page.shot("onboard_06_consent.png");
+  await page.waitFor(`document.querySelectorAll('#review-list .rv').length === 3`, 8000, "review cards");
+  ok("Review shows the 3 approved steps with a Thai tag each",
+    await page.eval(`document.querySelectorAll('#review-list .rv.approved').length === 3 && document.querySelectorAll('#review-list .rv .lp').length === 3`));
+  await page.eval(`document.querySelectorAll('#review-list .rv-main')[1].click()`);
+  ok("clicking a step plays it from its start", await page.waitFor(`document.getElementById('ob-review-video').currentTime >= 6`, 5000, "second step plays"));
+  // Approve on Review: take step 3 back, then approve it again. The video is not rebuilt.
+  await page.eval(`window.__rvVideo = document.getElementById('ob-review-video'); true`);
+  await page.eval(`document.querySelectorAll('#review-list button.rv-approve')[2].click()`);
+  const un = await waitRec(id, (r) => r.steps.filter((x) => x.reviewed === true).length === 2, 6000, "step 3 taken back");
+  ok("Approve on Review takes a step back and saves it", un.steps[2].reviewed === false &&
+    await page.waitFor(`document.querySelectorAll('#review-list .rv.approved').length === 2 && /2 of 3/.test(document.getElementById('ob-review-count').innerText)`, 5000, "review shows 2 of 3"));
+  ok("the review video is kept, not rebuilt", await page.eval(`document.getElementById('ob-review-video') === window.__rvVideo`));
+  await page.eval(`document.querySelectorAll('#review-list button.rv-approve')[2].click()`);
+  await waitRec(id, (r) => r.steps.filter((x) => x.reviewed === true).length === 3, 6000, "step 3 approved again");
+  ok("Approve on Review approves it again", await page.waitFor(`document.querySelectorAll('#review-list .rv.approved').length === 3 && /3 of 3/.test(document.getElementById('ob-review-count').innerText)`, 5000, "review shows 3 of 3"));
+  await page.shot("onboard_06b_review.png");
 
-  // 5. review, then 6. ready: activate, then switch back
+  // 8. ready: activate, then switch back
   await page.click("#btn-next");
-  await page.waitFor(`document.querySelectorAll('#review-list .rv').length >= 1`, 8000, "review step cards");
-  await page.click("#btn-next");
-  await page.waitFor(`!!document.querySelector('#btn-activate')`, 5000, "ready step");
+  await page.waitFor(`!!document.querySelector('#ready-list')`, 5000, "ready step");
   ok("Use in the demo is enabled", await page.waitFor(`document.querySelector('#btn-activate') && !document.querySelector('#btn-activate').disabled`, 8000, "activate enabled"));
   await page.shot("onboard_07_ready.png");
   await page.click("#btn-activate");
@@ -281,11 +329,31 @@ async function main() {
   await page.waitFor(`!!document.querySelector('#btn-activate')`, 15000, "switched back");
   ok("switch back restores the demo recording", (await api("/api/rec")).data.active === "original");
 
-  ok("the pipeline ends at Ready", await page.eval(`document.querySelectorAll('#rail button').length === 6 && !document.querySelector('#rail button[data-step="7"]')`));
-  await page.click(`#rail button[data-step="4"]`);
+  ok("the pipeline ends at Ready", await page.eval(`document.querySelectorAll('#rail button').length === 8 && !document.querySelector('#rail button[data-step="9"]') && /Ready/.test(document.querySelector('#rail button[data-step="8"]').innerText)`));
+  // face yes still shows his name on the consent step
+  await page.click(`#rail button[data-step="2"]`);
+  await page.waitFor(`!!document.querySelector('#c-name')`, 5000, "consent again");
   await page.click(`.tri[data-q="face"] button[data-v="yes"]`);
-  const fy = await waitRec(id, (r) => r.consent.face === "yes", 6000, "face yes");
-  ok("face yes saves without a name field", fy.consent.face === "yes", JSON.stringify(fy.consent));
+  await page.waitFor(`!document.querySelector('#c-name').closest('label').hidden`, 3000, "name field shows");
+  await page.type("#c-name", "Test Worker");
+  const fy = await waitRec(id, (r) => r.consent.face === "yes" && r.worker.name === "Test Worker", 6000, "face yes + name");
+  ok("face yes shows and saves his name", fy.worker.display === "name", JSON.stringify(fy.worker));
+
+  // the home page lists the recordings and opens one where it left off; /accounts loads
+  await page.send("Page.navigate", { url: `${BASE}/` });
+  await page.waitFor(`document.querySelectorAll('#rec-list .rec-card').length >= 2`, 8000, "home lists recordings");
+  ok("home is the recordings hub", await page.eval(`/Your recordings/.test(document.body.innerText) && !!document.querySelector('a[href="/lesson"]') && !!document.querySelector('a[href="/accounts"]')`));
+  await page.eval(`document.querySelector('#rec-list .rec-card[data-id=${JSON.stringify(JSON.stringify(id)).slice(1, -1)}]').click()`);
+  await page.waitFor(`location.pathname === "/onboard" && document.querySelectorAll('#rail button').length === 8 && !document.querySelector('#rail button[data-step="8"]').disabled`, 8000, "card opens onboard, recording loaded");
+  ok("a recording opens on its first unfinished step, by the page's own rail", await page.eval(`(() => {
+    const m = /step=(\\d)/.exec(location.hash);
+    const first = [...document.querySelectorAll('#rail button')].find((b) => Number(b.dataset.step) < 8 && !b.classList.contains('done'));
+    const want = first ? first.dataset.step : "8";
+    return !!m && m[1] === want && document.querySelector('#rail button.on').dataset.step === want;
+  })()`), await page.eval(`location.hash + " rail on " + document.querySelector('#rail button.on').dataset.step`));
+  await page.send("Page.navigate", { url: `${BASE}/accounts` });
+  await page.waitFor(`document.readyState === "complete" && !!document.querySelector('.choice')`, 8000, "accounts page");
+  ok("/accounts shows the trainer and trainee choice", await page.eval(`document.querySelectorAll('.choice').length >= 2`));
 
   // a wide upload still has no stereo control, then delete
   await page.send("Page.navigate", { url: `${BASE}/onboard#new` });
@@ -296,10 +364,9 @@ async function main() {
   await page.waitFor(`!!document.querySelector('#step-card video')`, 20000, "wide video player");
   ok("wide video has no stereo or cut controls", await page.eval(`!document.querySelector('#trim-stereo') && !document.querySelector('#btn-cut')`));
   await waitRec(sid, (r) => !r.job || r.job.state !== "running", 60000, "wide video settled");
-  await page.click(`#rail button[data-step="5"]`);
-  ok("not ready: why list on review", await page.waitFor(`document.querySelectorAll('.why-list li').length > 0`, 5000, "why on review"), await page.eval(`document.querySelector('.why-list')?.innerText.replace(/\\n/g, '; ')`));
-  await page.click(`#rail button[data-step="6"]`);
+  await page.click(`#rail button[data-step="8"]`);
   await page.waitFor(`!!document.querySelector('#btn-delete')`, 5000, "delete button");
+  ok("not ready: why list shown", await page.eval(`document.querySelectorAll('.why-list li').length > 0`), await page.eval(`document.querySelector('.why-list')?.innerText.replace(/\\n/g, '; ')`));
   await page.click("#btn-delete");
   ok("first click only asks", await page.eval(`/Delete for good/.test(document.querySelector('#btn-delete').innerText)`) && !!(await rec(sid)));
   await page.click("#btn-delete");
@@ -317,7 +384,7 @@ async function main() {
   // Esc goes back to the demo
   await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-  await page.waitFor(`location.pathname === "/"`, 8000, "Esc back to your recordings");
+  await page.waitFor(`location.pathname === "/lesson"`, 8000, "Esc back to the demo");
   ok("Esc returns to the demo", true);
 
   const outside = page.requests.filter((u) => !u.startsWith(BASE) && !u.startsWith("blob:") && !u.startsWith("data:") && u !== "about:blank");

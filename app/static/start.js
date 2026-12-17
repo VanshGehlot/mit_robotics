@@ -28,7 +28,9 @@
   let snap = null, labels = null, labelsMtime = null, offline = false;
   let testsCount = null, tapOn = false;
   let touring = false, ix = 0, busy = false, moveLive = false;
-  let bodyKey = "", triesFor = -1, toolsKey = "", honestKey = "";
+  let bodyKey = "", triesKey = "", toolsKey = "", honestKey = "";
+  const tried = new Set(); // tour parts where the visitor already did the Try it
+  let spotTimer = null;
 
   async function getJSON(path) {
     const r = await fetch(path, { cache: "no-store" });
@@ -72,9 +74,16 @@
     if (s && s.stage && Array.isArray(s.stage.steps) && s.stage.steps.length) return s.stage.steps;
     return steps().map((x) => x.id);
   }
+  // A rehearsal copy started with --simulated-open or --robots-always-open opens the
+  // robot side before anyone passes. Say so, never pretend the gate did it.
+  const openNoPass = () => !!snap && !!snap.robot_open && String(snap.reason || "").startsWith("Open in Simulated mode");
+  const alwaysOpen = () => !!snap && snap.robots_always_open === true;
+  const saidNo = () => !!snap && !snap.robot_open && /said no|has not agreed/i.test(String(snap.reason || ""));
+  const passedNow = () => total() > 0 && ticked() >= total();
   function modeText() {
     if (offline || !snap) return ["The app is not answering", "off"];
     if (snap.mode !== "rehearsal") return ["Live app: passes count as real learners", "live"];
+    if (openNoPass()) return ["Rehearsal copy: robot side open for practice", ""];
     if (snap.simulated) return ["Rehearsal copy with simulated consent", ""];
     return ["Rehearsal copy: passes are not counted", ""];
   }
@@ -116,7 +125,7 @@
       return [n ? `${a} of ${n} steps approved` : "No steps yet", n && a === n ? "ok" : ""];
     }
     if (f.n === 3) return [`${ticked()} of ${total()} steps ticked`, total() && ticked() >= total() ? "ok" : ""];
-    if (f.n === 4) return [snap.robot_open ? "Open" : "Locked", snap.robot_open ? "ok" : "no"];
+    if (f.n === 4) return [snap.robot_open ? (openNoPass() ? "Open for practice" : "Open") : "Locked", snap.robot_open ? "ok" : "no"];
     if (f.n === 5) return [`${count(taught(), "person", "people")} taught`, ""];
     return [snap.reaction_version ? "His reaction is in" : "No reaction video yet", ""];
   }
@@ -150,6 +159,7 @@
     out.push(["not", "We have not trained a robot. The robot lab shows the data a lab would license."]);
     out.push(["not", `Translations are drafts until a native speaker checks them: ${checkedLangs()} of ${translations().length} languages fully checked.`]);
     out.push(["not", "Earnings on the worker page are a mockup. His share is not decided yet."]);
+    if (openNoPass()) out.push(["not", "On this copy the robot side opens without a pass, for rehearsal only. The real app keeps the gate."]);
     if (snap.simulated) out.push(["not", "This copy uses simulated consent for rehearsal. His real answers are not in yet."]);
     else if (snap.labels_consent && !snap.labels_consent.confirmed) out.push(["not", "His signed answers are not entered yet."]);
     return out;
@@ -175,14 +185,51 @@
       ol.appendChild(li);
     });
   }
+  function renderHero() {
+    const v = $("hero-video");
+    const show = !!snap && snap.content_open !== false;
+    if (show && !v.dataset.on) {
+      v.dataset.on = "1";
+      v.poster = "/media/poster.jpg";
+      v.src = "/media/clip.mp4";
+      v.play().catch(() => { /* the poster stays */ });
+    } else if (!show && v.dataset.on) {
+      delete v.dataset.on;
+      v.pause();
+      v.removeAttribute("src");
+      v.removeAttribute("poster");
+      v.load();
+    }
+    $("hero-off").hidden = show || !snap;
+    if (!snap) return;
+    if (!show) $("hero-off").textContent = snap.content_reason || "His video is not shown here.";
+    let pv, pn, pc = "";
+    if (!snap.lesson_open) { pv = "Not shown"; pn = snap.lesson_reason || ""; }
+    else if (passedNow()) { pv = "Passed every step"; pn = "Ticked by the trainer, step by step."; pc = "ok"; }
+    else { pv = "Learning"; pn = `${ticked()} of ${total()} steps ticked, in ${langName(snap.state.language)}`; }
+    $("h-person-v").textContent = pv;
+    $("h-person-n").textContent = pn;
+    $("h-person").className = `stu ${pc}`.trim();
+    let rv, rn, rc = "";
+    if (openNoPass()) { rv = "Open for practice"; rn = "Rehearsal copy. The real app waits for a pass."; rc = "open"; }
+    else if (snap.robot_open) { rv = "Open"; rn = "It taught a person first."; rc = "open"; }
+    else if (saidNo()) { rv = "Closed"; rn = snap.reason; rc = "no"; }
+    else { rv = "Locked"; rn = snap.reason || ""; }
+    $("h-robot-v").textContent = rv;
+    $("h-robot-n").textContent = rn;
+    $("h-robot").className = `stu robot ${rc}`.trim();
+    $("path-lab").textContent = snap.robot_open ? "Open now" : "Locked now";
+    const g = $("gate-now");
+    if (openNoPass()) { g.textContent = "This copy: open without a pass, for rehearsal only. The real app keeps the gate."; g.className = "gate-now"; }
+    else if (snap.robot_open) { g.textContent = "Right now: open. It taught a person first."; g.className = "gate-now open"; }
+    else { g.textContent = `Right now: ${snap.reason}`; g.className = `gate-now ${saidNo() ? "no" : ""}`.trim(); }
+  }
   function renderHome() {
+    renderHero();
     const [mt, mc] = modeText();
     const m = $("mode");
     m.textContent = mt;
     m.className = `mode ${mc}`.trim();
-    const lock = $("role-lock");
-    lock.textContent = snap ? (snap.robot_open ? "Open now" : "Locked now") : "";
-    lock.classList.toggle("open", !!(snap && snap.robot_open));
     $("flow-note").textContent = snap && !rehearsal()
       ? "Live app: this page never moves the shared screen. Each part opens the app as it is now. In the app, press 1 to 6."
       : "";
@@ -239,31 +286,32 @@
         : { name: "Live coach", text: "off on this copy. Start MueKru with --coach." },
     ];
   }
+  const CHAPTERS = ["Start", "Record", "Teach a person", "Teach a robot", "Give back", "Proof", "The ask"];
   const STOPS = [
     {
-      screen: 1, kicker: "Welcome", title: () => "One recording. Two students.",
+      ch: 0, screen: 1, kicker: "Welcome", title: () => "One recording. Two students.",
       body: () => [
         "A skilled worker's video teaches a person first, in their own language.",
-        "Only after a person has passed, and only if he agrees, may a robot learn from it.",
-        "This tour walks through the real app, part by part. It runs on this laptop, with no internet.",
+        "A robot may learn from it only after a person has passed, and only if he says yes.",
+        "This is the real app, running on this laptop with no internet. Twelve short parts, about two minutes.",
       ],
-      look: () => "Use Next or the arrow keys. You can also click inside the app.",
+      look: () => "Use Next or the arrow keys. A gold box shows where to look.",
       now: () => `This copy: ${modeText()[0]}.`,
     },
     {
-      screen: 1, kicker: "The recording", title: () => "He owns the recording",
+      ch: 1, screen: 1, spot: ["#perm-lesson", "#perm-robot"], kicker: "The recording", title: () => "He owns the recording",
       body: () => [
         `It starts with a real work session${country() ? ` from ${country()}` : ""}, filmed from his point of view: ${recTitle()}.`,
         "He decides two things, separately: may it teach people, and may it teach robots. He can change his mind later.",
       ],
-      look: () => "The two permission switches, Teach people and Teach robots.",
+      look: () => "His two switches: Teach people and Teach robots.",
       now: () => {
         const c = consentLive();
         return `Teach people: ${onOff(c.lesson)}. Teach robots: ${onOff(c.robot)}.${snap.simulated ? " Simulated on this copy." : ""}`;
       },
     },
     {
-      screen: 2, kicker: "Review",
+      ch: 1, screen: 2, spot: ["#review-list"], kicker: "Review",
       title: () => (labels && labels.draft_source === "ai" ? "AI drafts. A person approves." : "A person writes and approves the steps"),
       body: () => [
         labels && labels.draft_source === "ai"
@@ -272,65 +320,78 @@
         "A person fixes what is wrong and approves every step.",
         `Each step is also written in ${langList()}. Translations stay marked Draft until a native speaker checks them.`,
       ],
-      look: () => "The list of steps, each with its own Approve tick.",
+      look: () => "The steps, each with its own Approve tick.",
       now: () => `${approved()} of ${steps().length} steps approved. ${checkedLangs()} of ${translations().length} languages fully checked by a native speaker.`,
     },
     {
-      screen: 3, kicker: "A person learns", title: () => "One step at a time, in their own language",
+      ch: 2, screen: 3, spot: ["#lang-picker"], kicker: "A person learns", title: () => "One step at a time, in their own language",
       body: () => [
         "The learner sees one step on loop, with one big instruction.",
         `Languages: ${langList()}.${voiceList() ? ` A step can be read aloud in ${voiceList()}.` : ""}`,
-        "They can slow the video down, or see it full size.",
+        "They can slow the video down, or see it full size. Nothing for robots is shown on this screen.",
       ],
-      look: () => "His video on the left, the lesson on the right. Nothing for robots is shown here: that lives in the Robot lab, behind the gate.",
+      look: () => "The language picker. Switch it and the instruction changes.",
       now: () => (snap.lesson_open
         ? `Language now: ${langName(snap.state.language)}.${snap.stage && snap.stage.label ? ` ${snap.stage.label}.` : ""}`
         : snap.lesson_reason),
-      tries: [
+      tries: () => [
         { label: "Next language", run: () => post("/api/language", { cycle: true }), done: "Language changed. Look at the big instruction." },
         { label: "Next step", run: () => post("/api/step", { delta: 1 }), done: "Moved to the next step." },
       ],
     },
     {
-      screen: 3, kicker: "The trainer ticks", title: () => "A person checks the real work",
+      ch: 2, screen: 3, spot: ["#checklist"], kicker: "The trainer ticks", title: () => "A person checks the real work",
       body: () => [
         "The learner does the real task at a table. A trainer watches and ticks each step done right.",
         "No AI decides that a step is done. Only the trainer's tick counts.",
       ],
-      look: () => "Each tick marks a step done in the list. The Robot lab stays locked until the last one.",
+      look: () => "The trainer's checklist. Each tick marks a step done.",
       now: () => `${ticked()} of ${total()} steps ticked.`,
-      tries: [
-        { label: "Tick the next step", run: tickNext, done: "Ticked. Look at the step list." },
+      tries: () => [
+        { label: "Tick the next step", run: tickNext, done: "Ticked. Look at the checklist." },
         { label: "Untick", run: () => post("/api/tick", { action: "undo" }), done: "Unticked the last step." },
       ],
     },
     {
-      page: "/static/lab.html", kicker: "The robot side opens", title: () => "It taught a person first",
-      body: () => [
-        "When every step is ticked, and he said yes to robots, the Robot lab opens.",
-        "One check in the code decides it: a person passed AND he agreed. The Robot lab, the download and the lesson screen all use the same check.",
-      ],
+      ch: 3, page: "/static/lab.html", kicker: "The robot side opens", title: () => "It taught a person first",
+      body: () => (openNoPass()
+        ? [
+          "On this rehearsal copy the Robot lab is open before anyone passes, so you can look around.",
+          "On the real app it opens only when every step is ticked and he said yes. One check in the code decides it, for the lesson screen, the Robot lab and the download.",
+        ]
+        : [
+          "When every step is ticked, and he said yes to robots, the Robot lab opens.",
+          "One check in the code decides it: a person passed AND he agreed. The lesson screen, the Robot lab and the download all use it.",
+        ]),
       look: () => (snap && snap.robot_open
         ? "Open: his measured hands next to his video."
-        : "The Robot lab is locked now. It opens by itself when the gate opens."),
-      now: () => (snap.robot_open ? "Robot side: open." : `Robot side: ${snap.reason}`),
-      tries: [{ label: "Tick every step", run: tickAll, done: "Every step ticked. The Robot lab opens by itself." }],
+        : "Locked now. Press Tick every step and watch it open by itself."),
+      now: () => (snap.robot_open ? `Robot side: ${openNoPass() ? "open for practice." : "open."}` : `Robot side: ${snap.reason}`),
+      tries: () => (snap && snap.robot_open ? [] : [{ label: "Tick every step", run: tickAll, done: "Every step ticked. The Robot lab opens by itself." }]),
     },
     {
-      page: "/static/lab.html", kicker: "He can say no", title: () => "If he says no, the answer is no",
-      body: () => [
-        "Turn Teach robots off and the Robot lab locks at once. The download closes too.",
-        "Turn it back on and it opens again, because a person already passed.",
-      ],
+      ch: 3, page: "/static/lab.html", kicker: "He can say no", title: () => "If he says no, the answer is no",
+      body: () => (alwaysOpen()
+        ? [
+          "On this rehearsal copy the Robot lab is set to stay open, so you can look around.",
+          "On the real app, Teach robots off locks it at once and the download closes too. Turn it back on and it opens again, because a person already passed.",
+        ]
+        : [
+          "Turn Teach robots off and the Robot lab locks at once. The download closes too.",
+          "Turn it back on and it opens again, because a person already passed.",
+        ]),
       look: () => "On stage this is one key, C, or the Judge page's big No.",
       now: () => `Teach robots: ${onOff(consentLive().robot)}. Robot side: ${snap.robot_open ? "open" : "closed"}.`,
-      tries: [
-        { label: "Robots off", run: () => post("/api/consent", { kind: "robot", value: false }), done: "Robots off. The right half is dark." },
-        { label: "Robots on", run: () => post("/api/consent", { kind: "robot", value: true }), done: "Robots on again." },
-      ],
+      tries: () => (alwaysOpen() ? [] : [
+        {
+          label: "Robots off", run: () => post("/api/consent", { kind: "robot", value: false }), done: "Robots off. The Robot lab locks.",
+          after: () => (snap && snap.robot_open ? "On this copy the robot side is set to stay open. On the real app, off locks it at once." : ""),
+        },
+        { label: "Robots on", run: () => post("/api/consent", { kind: "robot", value: true }), done: "Robots on again.", plain: true },
+      ]),
     },
     {
-      page: "/static/lab.html", kicker: "What a lab gets", title: () => "Robot-ready data, only through the gate",
+      ch: 3, page: "/static/lab.html", kicker: "What a lab gets", title: () => "Robot-ready data, only through the gate",
       body: () => [
         "His hands as data a robot lab could license: 21 points per hand, measured in 3D from his stereo camera, next to his video.",
         "The download holds the clip, the approved steps, the hand points and his consent record, with a plain README.",
@@ -340,7 +401,7 @@
       now: () => (snap.robot_open ? "Robot side: open, so the data loads." : `Robot side: ${snap.reason} The data stays locked.`),
     },
     {
-      screen: 4, kicker: "The worker's page", title: () => "What his recording did",
+      ch: 4, screen: 4, spot: ["#w-count", "#w-count-label"], kicker: "The worker's page", title: () => "What his recording did",
       body: () => [
         "How many people his recording taught, who may use it, and what he would earn.",
         "The earnings are a mockup. His share is not decided yet, and this app makes no payments.",
@@ -349,12 +410,13 @@
       now: () => `${count(taught(), "person", "people")} taught so far.`,
     },
     {
-      screen: 5, kicker: "Thank you", title: () => "The teacher hears back",
+      ch: 4, screen: 5, spot: ["#stu-person", "#stu-robot"], kicker: "Thank you", title: () => "The teacher hears back",
       body: () => ["His reaction to someone learning from him, when we have it, and the real count of people taught."],
+      look: () => "His two students: people taught, and whether robots may learn.",
       now: () => (snap.reaction_version ? "His reaction video is in." : "His reaction video is not in yet."),
     },
     {
-      page: "/tests#present", kicker: "Proof", title: () => "Every learner test result",
+      ch: 5, page: "/tests#present", kicker: "Proof", title: () => "Every learner test result",
       body: () => [
         "Each learner tries the task once with no help, uses one lesson in their own language, then tries again. The same trainer counts the steps done right.",
         "Every result is shown, including anyone who did worse. It is a small test, and some of the gain comes from simply trying twice.",
@@ -362,32 +424,97 @@
       now: () => (testsCount == null ? "" : `${count(testsCount, "result", "results")} recorded so far.`),
     },
     {
-      screen: 1, kicker: "More", title: () => "Tools around the lesson",
-      body: () => [{ list: moreLinks() }],
-      look: () => "In the demo, press H to see every presenter key.",
-      tries: [{ label: "Reset the demo", run: () => post("/api/reset"), done: "Back to the start." }],
+      ch: 6, screen: 1, kicker: "The ask", title: () => "One training partner, for two weeks",
+      body: () => [
+        "We want to run a two week pilot with one training partner: 3 skills and 10 learners. These are pilot goals, not results.",
+        "Want to look around more? Each of these opens here:",
+        { list: moreLinks() },
+      ],
+      look: () => "In the app, press H to see every presenter key.",
+      tries: () => [{ label: "Reset the demo", run: () => post("/api/reset"), done: "Back to the start.", plain: true }],
     },
   ];
 
   // ---------------------------------------------------------------- tour
-  function say(text, bad) {
+  function say(text, kind) {
     const m = $("t-msg");
     m.textContent = text || "";
-    m.classList.toggle("bad", !!bad);
+    m.classList.toggle("bad", kind === true || kind === "bad");
+    m.classList.toggle("good", kind === "good");
+  }
+  function frameDoc() {
+    try { return $("frame").contentDocument; } catch (e) { return null; }
   }
   function framePlace() {
     const f = $("frame");
     try { return { path: f.contentWindow.location.pathname, hash: f.contentWindow.location.hash }; } catch (e) { return { path: "", hash: "" }; }
   }
+
+  // A gold box inside the app around the part this stop talks about. It only
+  // draws over elements on the app's active screen, never blocks a click, and
+  // is removed when the stop changes or the tour ends.
+  function clearSpot() {
+    if (spotTimer) clearInterval(spotTimer);
+    spotTimer = null;
+    const d = frameDoc();
+    const b = d && d.getElementById("mk-spot");
+    if (b) b.remove();
+  }
+  function spotlight(sels) {
+    clearSpot();
+    if (!sels || !sels.length) return;
+    const draw = () => {
+      const d = frameDoc();
+      if (!d || !d.body) return;
+      const rects = sels.map((q) => d.querySelector(q)).filter((e) => {
+        if (!e) return false;
+        const sc = e.closest(".screen");
+        return !sc || sc.classList.contains("active");
+      }).map((e) => e.getBoundingClientRect()).filter((r) => r.width > 4 && r.height > 4);
+      let box = d.getElementById("mk-spot");
+      if (!rects.length) { if (box) box.style.display = "none"; return; }
+      const r = {
+        left: Math.min(...rects.map((x) => x.left)), top: Math.min(...rects.map((x) => x.top)),
+        right: Math.max(...rects.map((x) => x.right)), bottom: Math.max(...rects.map((x) => x.bottom)),
+      };
+      if (!box) {
+        box = d.createElement("div");
+        box.id = "mk-spot";
+        box.setAttribute("aria-hidden", "true");
+        box.style.cssText = "position:fixed;z-index:2147483000;pointer-events:none;border:5px solid #f5a81c;border-radius:20px;"
+          + "box-shadow:0 0 0 9999px rgba(7,34,25,0.32);transition:left .25s ease,top .25s ease,width .25s ease,height .25s ease";
+        const tag = d.createElement("span");
+        tag.textContent = "Look here";
+        tag.style.cssText = "position:absolute;left:-5px;top:-44px;background:#f5a81c;color:#0d3b2e;padding:9px 14px;border-radius:10px;"
+          + "font:700 20px/1 'Bai Jamjuree',system-ui,sans-serif;white-space:nowrap";
+        box.appendChild(tag);
+        d.body.appendChild(box);
+      }
+      const pad = 12;
+      box.style.display = "block";
+      box.style.left = `${r.left - pad}px`;
+      box.style.top = `${r.top - pad}px`;
+      box.style.width = `${r.right - r.left + pad * 2}px`;
+      box.style.height = `${r.bottom - r.top + pad * 2}px`;
+      const tag = box.firstChild;
+      if (tag) tag.style.top = r.top - pad < 56 ? `${r.bottom - r.top + pad * 2 + 6}px` : "-44px";
+    };
+    draw();
+    spotTimer = setInterval(draw, 300);
+  }
+  // Screen moves go out one at a time, in order: two quick presses of Next sent two requests at
+  // once, and the server could finish them in either order, leaving the app on the earlier screen.
+  let moveChain = Promise.resolve();
+  const moveTo = (screen) => { moveChain = moveChain.then(() => post("/api/screen", { screen })).catch(() => {}); };
   function showStop(s) {
-    if (s.screen && mayMove() && snap && snap.state.screen !== s.screen) {
-      post("/api/screen", { screen: s.screen }).catch(() => {});
-    }
+    // Always send it: the last poll may be up to a second old, and the same screen twice is harmless.
+    if (s.screen && mayMove()) moveTo(s.screen);
     const want = s.page || "/lesson";
     const [wantPath, wantHash] = want.split("#");
     const cur = framePlace();
     const same = cur.path === wantPath;
     if (!same || (wantHash && cur.hash !== `#${wantHash}`)) $("frame").src = want;
+    spotlight(s.spot);
   }
   function go(i) {
     ix = Math.max(0, Math.min(STOPS.length - 1, i));
@@ -406,28 +533,32 @@
   }
   function leaveTour() {
     touring = false;
+    clearSpot();
     document.body.classList.remove("touring");
     $("tour").hidden = true;
     $("frame").src = "about:blank";
     history.replaceState(null, "", location.pathname);
-    bodyKey = ""; triesFor = -1;
+    bodyKey = ""; triesKey = "";
     render();
   }
   async function runTry(t, btn) {
     if (busy) return;
-    if (!rehearsal()) { say("Try it works on a rehearsal copy only.", true); return; }
+    if (!rehearsal()) { say("Try it works on a rehearsal copy only.", "bad"); return; }
     busy = true;
     btn.disabled = true;
     say("Working...");
     try {
       await t.run();
       await refresh();
-      say(t.done);
+      tried.add(ix);
+      const extra = t.after ? t.after() : "";
+      say(extra || `${t.done}${ix < STOPS.length - 1 ? " Then press Next." : ""}`, extra ? "bad" : "good");
     } catch (e) {
-      say(e.message || String(e), true);
+      say(e.message || String(e), "bad");
     } finally {
       busy = false;
       btn.disabled = false;
+      renderTour(true);
     }
   }
   function renderBody(items) {
@@ -441,7 +572,7 @@
         if (x.href) {
           const a = el("a", "", x.name);
           a.href = x.href;
-          a.addEventListener("click", (e) => { e.preventDefault(); $("frame").src = x.href; });
+          a.addEventListener("click", (e) => { e.preventDefault(); clearSpot(); $("frame").src = x.href; });
           li.append(a);
         } else li.append(el("b", "", x.name));
         li.append(document.createTextNode(`: ${x.text}`));
@@ -450,20 +581,26 @@
       box.appendChild(ul);
     });
   }
+  const stopTries = (s) => (s.tries ? s.tries() : []);
+  // The visitor should do the Try it before moving on: it is the main button until done.
+  const wantsTry = (s) => rehearsal() && !tried.has(ix) && stopTries(s).some((t) => !t.plain);
   function renderTries(s) {
     const box = $("t-try");
     box.textContent = "";
     if (!snap) return;
     const live = !rehearsal();
-    (s.tries || []).forEach((t) => {
-      const b = el("button", "btn", t.label);
+    const tries = stopTries(s);
+    const lead = wantsTry(s);
+    if (tries.length && !live) box.appendChild(el("p", "do", lead ? "Try it yourself" : "Try it again"));
+    tries.forEach((t, i) => {
+      const b = el("button", lead && i === 0 ? "btn primary" : "btn", t.label);
       b.type = "button";
       b.disabled = live;
       b.addEventListener("click", () => runTry(t, b));
       box.appendChild(b);
     });
-    if (live && (s.tries || []).length) {
-      box.appendChild(el("p", "why", "Try it works on a rehearsal copy only, so a tour can never add a learner to the real count. Start one with ./run.sh --rehearsal."));
+    if (live && tries.length) {
+      box.appendChild(el("p", "why", "Try it works on a rehearsal copy only, so a tour can never add a learner to the real count. For visitors, run scripts/tour_copy.sh."));
     }
     if (live && s.screen) {
       const lab = el("label", "why");
@@ -482,6 +619,12 @@
   function renderTour(force) {
     if (!touring) return;
     const s = STOPS[ix];
+    const chap = $("t-chapters");
+    if (chap.children.length !== CHAPTERS.length) {
+      chap.textContent = "";
+      CHAPTERS.forEach((c) => chap.appendChild(el("span", "", c)));
+    }
+    [...chap.children].forEach((c, i) => { c.classList.toggle("on", i === s.ch); c.classList.toggle("past", i < s.ch); });
     const dots = $("t-dots");
     if (dots.children.length !== STOPS.length) {
       dots.textContent = "";
@@ -511,13 +654,14 @@
       const now = s.now ? s.now() : "";
       if (now) $("t-now").append(el("b", "", "Right now: "), document.createTextNode(now));
     }
-    if (force || triesFor !== ix || $("t-try").dataset.mode !== String(rehearsal())) {
-      triesFor = ix;
-      $("t-try").dataset.mode = String(rehearsal());
+    const tk = `${ix}|${rehearsal()}|${stopTries(s).map((t) => t.label).join(",")}|${tried.has(ix)}|${moveLive}`;
+    if (force || tk !== triesKey) {
+      triesKey = tk;
       renderTries(s);
     }
     $("t-back").disabled = ix === 0;
     $("t-next").textContent = ix === STOPS.length - 1 ? "Finish" : "Next";
+    $("t-next").className = wantsTry(s) ? "btn soft" : "btn primary";
   }
   function fit() {
     const top = document.querySelector(".top").offsetHeight;
@@ -531,10 +675,18 @@
   }
 
   $("go-tour").addEventListener("click", () => startTour(0));
+  $("go-tour-2").addEventListener("click", () => startTour(0));
   $("t-back").addEventListener("click", () => go(ix - 1));
   $("t-next").addEventListener("click", () => (ix === STOPS.length - 1 ? leaveTour() : go(ix + 1)));
   $("t-exit").addEventListener("click", leaveTour);
   window.addEventListener("resize", fit);
+  // A link like #tour-3 opened while this page is already showing.
+  window.addEventListener("hashchange", () => {
+    const m = /^#tour(?:-(\d+))?$/.exec(location.hash);
+    if (!m) { if (touring) leaveTour(); return; }
+    const i = m[1] ? Number(m[1]) - 1 : 0;
+    if (!touring) startTour(i); else if (i !== ix) go(i);
+  });
   document.addEventListener("keydown", (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const t = e.target;
@@ -587,6 +739,22 @@
     await refresh();
     setTimeout(loop, POLL_MS);
   }
+  // One screen: the home page is laid out on a canvas 1080 design px tall, as wide as the
+  // window's shape (at least 1280), and scaled to the window, like the demo screens.
+  function fit() {
+    const cv = $("canvas");
+    const W = window.innerWidth, H = window.innerHeight;
+    if (!cv || !W || !H) return;
+    let s = H / 1080;
+    if (W / s < 1280) s = W / 1280;
+    cv.style.width = `${W / s}px`;
+    cv.style.height = `${H / s}px`;
+    cv.style.transform = Math.abs(s - 1) < 0.001 ? "" : `scale(${s})`;
+    document.documentElement.style.setProperty("--s", String(s));
+    document.body.classList.toggle("wide", W / H >= 2.4);
+  }
+  window.addEventListener("resize", fit);
+  fit();
   (async () => {
     await Promise.all([pollTests(), pollTap()]);
     await loop();

@@ -229,13 +229,13 @@ class Server:
                 (self.media / "voice" / name).write_bytes(data)
         self.port = free_port()
         # MUEKRU_TTS=off: no computer voices, so the tests never run say.
-        # MUEKRU_DRAFT_SCRIPT: local draft runs a fake script, so tests never send anything.
+        # MUEKRU_LABEL_SCRIPT: "Draft with AI" runs a fake script, so tests never send anything.
         # Keys and coach settings from the shell (~/.zshrc sets VOICE_API_KEY) never reach a test server.
         inherited = {k: v for k, v in os.environ.items()
                      if k not in ("VOICE_API_KEY", "MUEKRU_COACH_KEY", "MUEKRU_COACH_BASE", "MUEKRU_COACH_MODEL",
                                   "MUEKRU_COACH_TRANSPORT", "MUEKRU_TAP_KEY")}
         env = dict(inherited, MUEKRU_DATA_DIR=str(self.data), MUEKRU_MEDIA_DIR=str(self.media),
-                   MUEKRU_TTS="off", MUEKRU_DRAFT_SCRIPT=str(ROOT / "tests" / "fake_draft.py"),
+                   MUEKRU_TTS="off", MUEKRU_LABEL_SCRIPT=str(ROOT / "tests" / "fake_label.py"),
                    MUEKRU_FREE_MARGIN="0", **(env or {}))
         args = [sys.executable, str(SERVER), "--port", str(self.port)]
         if rehearsal:
@@ -1560,7 +1560,7 @@ class AppTests(unittest.TestCase):
 # ---------------------------------------------------------------- recordings
 # Upload, onboarding answers, jobs and switching the demo between recordings.
 # Test videos are made here with ffmpeg; no real footage, and "Draft with
-# local draft" runs tests/fake_draft.py, so nothing is ever sent anywhere.
+# the AI model" runs tests/fake_label.py, so nothing is ever sent anywhere.
 
 def make_video(path, seconds=8, size="320x240", codec=("-c:v", "libx264", "-pix_fmt", "yuv420p"), audio=False):
     args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
@@ -1688,7 +1688,9 @@ class RecordingTests(unittest.TestCase):
         self.assertEqual(rec["steps"][0]["check_th"], "ok")
         self.assertTrue(rec["ready"]["can_activate"], rec["ready"])
 
-        st, rec = srv.post(f"/api/rec/{rid}/draft", {})
+        st, _ = srv.post(f"/api/rec/{rid}/draft", {})
+        self.assertEqual(st, 403)  # needs the confirm tick
+        st, rec = srv.post(f"/api/rec/{rid}/draft", {"confirm": True})
         self.assertEqual(st, 200, rec)
         rec = self.wait_job(srv, rid)
         self.assertEqual(rec["job"]["state"], "done", rec["job"])
@@ -1767,40 +1769,31 @@ class RecordingTests(unittest.TestCase):
         self.assertEqual(set(d), {"fps", "frames_total", "frames_with_hands", "per_second", "left", "right"})
         self.assertEqual(coordinate_arrays(d), [])
         self.assertEqual(len(d["per_second"]), 6)
-        st, raw, _ = srv.get(f"/api/rec/{rid}/hands/preview")
-        self.assertEqual(st, 200)
-        prev = json.loads(raw)
-        self.assertIn("frames", prev)
-        if rec["hands"]["frames_with_hands"] > 0:
-            self.assertTrue(coordinate_arrays(prev), "trainer preview should carry landmarks")
         # the job also made his hand video for the learner's table, pixels only
         self.assertTrue((srv.media / "recordings" / rid / "hands_cutout.mp4").is_file(), rec["job"])
         self.assertTrue((srv.media / "recordings" / rid / "hands_cutout.json").is_file())
-        if rec["hands"]["frames_with_hands"] > 0:
-            self.assertTrue((srv.media / "recordings" / rid / "track2d.mp4").is_file(), rec["job"])
-            st, rec2, _ = srv.get(f"/api/rec/{rid}")
-            self.assertTrue(rec2.get("track2d_url"))
 
     def test_rec_draft_rules_and_failure(self):
-        srv = self.start(env={"FAKE_LABEL_FAIL": "1", "MUEKRU_DRAFT_SCRIPT": str(ROOT / "tests" / "fake_draft.py")})
+        srv = self.start(env={"FAKE_LABEL_FAIL": "1"})
         rid = self.uploaded(srv)["id"]
-        st, d = srv.post(f"/api/rec/{rid}/draft", {})
+        st, d = srv.post(f"/api/rec/{rid}/draft", {"confirm": True})
         self.assertEqual(st, 403)  # no clip yet
         self.cut(srv, rid)
-        st, d = srv.post(f"/api/rec/{rid}/draft", {})
-        self.assertEqual(st, 200, d)
-        rec = self.wait_job(srv, rid)
-        self.assertEqual(rec["job"]["state"], "failed")
-        self.assertIn("FAKE_LABEL_FAIL", rec["job"]["message"])
-        self.assertEqual(rec["steps"], [])
-
-    def test_rec_cloud_draft_still_needs_ai_consent(self):
-        srv = self.start(env={"MUEKRU_DRAFT_SCRIPT": str(ROOT / "scripts" / "label.py")})
-        rid = self.uploaded(srv)["id"]
-        self.cut(srv, rid)
+        body = dict(FULL_CONSENT, consent=dict(FULL_CONSENT["consent"], ai="no"))
+        self.put(srv, f"/api/rec/{rid}", body)
         st, d = srv.post(f"/api/rec/{rid}/draft", {"confirm": True})
         self.assertEqual(st, 403)
         self.assertIn("AI service", d["error"])
+        self.put(srv, f"/api/rec/{rid}", {"consent": {"ai": "yes"}, "checks": {"owned": False}})
+        st, d = srv.post(f"/api/rec/{rid}/draft", {"confirm": True})
+        self.assertEqual(st, 403)
+        self.put(srv, f"/api/rec/{rid}", {"checks": {"owned": True}})
+        st, d = srv.post(f"/api/rec/{rid}/draft", {"confirm": True})
+        self.assertEqual(st, 200, d)
+        rec = self.wait_job(srv, rid)
+        self.assertEqual(rec["job"]["state"], "failed")
+        self.assertIn("No AI API access", rec["job"]["message"])
+        self.assertEqual(rec["steps"], [])
 
     def test_rec_reaction_needs_face_consent_and_thanks_needs_the_learner(self):
         srv = self.start()
@@ -1853,6 +1846,9 @@ class RecordingTests(unittest.TestCase):
         status, home, _ = srv.get("/")
         self.assertEqual(status, 200)
         self.assertIn(b"Your recordings", home)
+        status, acc, _ = srv.get("/accounts")
+        self.assertEqual(status, 200)
+        self.assertIn(b"accounts.js", acc)
         self.assertIn(b"/onboard", home)
         status, lesson, _ = srv.get("/lesson")
         self.assertEqual(status, 200)

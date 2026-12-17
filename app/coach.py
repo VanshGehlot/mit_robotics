@@ -161,7 +161,7 @@ def step_info(state: dict, labels: dict) -> dict:
     if not is_open:
         return {"step": None, "index": 0, "total": 0, "en": "", "text": "", "check": "", "steps": [],
                 "ticks": [], "language": _lang(state), "language_name": S.LANG_NAMES.get(_lang(state), ""),
-                "stage": bool(S.STAGE_IDS), "run_id": state.get("run_id"), "ready": False}
+                "stage": bool(S.stage_ids()), "run_id": state.get("run_id"), "ready": False}
     steps = _lesson_steps(labels)
     ids = [s.get("id") for s in steps]
     lang = _lang(state)
@@ -181,7 +181,7 @@ def step_info(state: dict, labels: dict) -> dict:
         "ticks": [t for t in state.get("ticks", []) if t in ids],
         "language": lang,
         "language_name": S.LANG_NAMES.get(lang, lang),
-        "stage": bool(S.STAGE_IDS),
+        "stage": bool(S.stage_ids()),
         "run_id": state.get("run_id"),
         "ready": safe_status(state, labels)["ready"],
     }

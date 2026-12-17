@@ -46,7 +46,36 @@ REQUEST_BUDGET_BYTES = 24 * 1024 * 1024   # stay well under the 32 MB request li
 MAX_IMAGES = 600                          # per-request image limit on 1M-context models
 PRICE_IN, PRICE_OUT = 4.00, 20.00         # USD per million tokens
 
-LANGS = ("th", "my", "km", "lo", "vi", "zh")  # every lesson language except English, as in app/server.py
+# The languages to draft besides English. Add a recording passes the ones picked for this
+# recording in MUEKRU_LABEL_LANGS (comma list of the codes in app/server.py). Unset: these six.
+# Thai is always drafted, because the trainer's check line ("check_th") is in Thai.
+DEFAULT_LANGS = ("th", "my", "km", "lo", "vi", "zh")
+LANG_RULES = {
+    "th": '"th" is the same instruction in natural, everyday Thai that a new factory worker in Thailand would understand. Keep it as short and plain as the English. A native Thai speaker will check it.',
+    "my": '"my" is the same instruction in plain, everyday Burmese (Myanmar script, Unicode, never Zawgyi) that a new Myanmar factory worker in Thailand would understand. Keep it short and plain. A native Burmese speaker will check it.',
+    "km": '"km" is the same instruction in plain, everyday Khmer (Khmer script, Unicode) that a new Cambodian factory worker in Thailand would understand.',
+    "lo": '"lo" is the same instruction in plain, everyday Lao (Lao script, Unicode) that a new Lao factory worker in Thailand would understand.',
+    "vi": '"vi" is the same instruction in plain, everyday Vietnamese with full tone marks.',
+    "zh": '"zh" is the same instruction in plain Simplified Chinese.',
+    "hi": '"hi" is the same instruction in plain, everyday Hindi (Devanagari script).',
+    "bn": '"bn" is the same instruction in plain, everyday Bengali (Bengali script).',
+    "ne": '"ne" is the same instruction in plain, everyday Nepali (Devanagari script).',
+    "ind": '"ind" is the same instruction in plain, everyday Indonesian (Bahasa Indonesia).',
+    "ms": '"ms" is the same instruction in plain, everyday Malay (Bahasa Melayu).',
+    "tl": '"tl" is the same instruction in plain, everyday Filipino (Tagalog).',
+    "ja": '"ja" is the same instruction in plain, everyday Japanese.',
+    "ko": '"ko" is the same instruction in plain, everyday Korean (Hangul).',
+}
+
+
+def pick_langs() -> tuple:
+    want = {c.strip() for c in os.environ.get("MUEKRU_LABEL_LANGS", "").split(",") if c.strip()}
+    if not want & set(LANG_RULES):
+        return DEFAULT_LANGS
+    return tuple(c for c in LANG_RULES if c in want or c == "th")
+
+
+LANGS = pick_langs()  # every lesson language drafted here except English
 
 SYSTEM = """You turn a first-person work video into a short lesson for a beginner.
 
@@ -56,17 +85,14 @@ Write the steps a beginner must do to copy this job. Rules:
 - 4 or 5 steps. When the same action repeats (for example one part after another), write it once as one step that covers all the repeats.
 - start and end are seconds taken from the frame times. Steps run in order, do not overlap, the first starts at 0 and the last ends at the clip length.
 - "en" is one short instruction in plain English, under 12 words, starting with a verb. Name only parts and tools you can actually see.
-- "th" is the same instruction in natural, everyday Thai that a new factory worker in Thailand would understand. Keep it as short and plain as the English. A native Thai speaker will check it.
-- "check_th" is the "check" line in the same plain Thai.
-- "my" is the same instruction in plain, everyday Burmese (Myanmar script, Unicode, never Zawgyi) that a new Myanmar factory worker in Thailand would understand. Keep it short and plain. A native Burmese speaker will check it.
-- "km" is the same instruction in plain, everyday Khmer (Khmer script, Unicode) that a new Cambodian factory worker in Thailand would understand.
-- "lo" is the same instruction in plain, everyday Lao (Lao script, Unicode) that a new Lao factory worker in Thailand would understand.
-- "vi" is the same instruction in plain, everyday Vietnamese with full tone marks.
-- "zh" is the same instruction in plain Simplified Chinese.
+@@LANG_LINES@@
 - Keep every translation as short and plain as the English. Use the same name for the same part in every step. A native speaker of each language will check it.
 - "check" is what a trainer can see to confirm the step was done right, in plain English.
 - Only describe what is visible in the frames. If something is unclear, say so in "notes" instead of guessing.
 - "skill" is a short snake_case name for the whole job."""
+SYSTEM = SYSTEM.replace("@@LANG_LINES@@", "\n".join(
+    ["- " + LANG_RULES["th"], '- "check_th" is the "check" line in the same plain Thai.']
+    + ["- " + LANG_RULES[c] for c in LANGS if c != "th"]))
 
 SCHEMA = {
     "type": "object",
@@ -82,16 +108,11 @@ SCHEMA = {
                     "start": {"type": "number"},
                     "end": {"type": "number"},
                     "en": {"type": "string"},
-                    "th": {"type": "string"},
-                    "my": {"type": "string"},
-                    "km": {"type": "string"},
-                    "lo": {"type": "string"},
-                    "vi": {"type": "string"},
-                    "zh": {"type": "string"},
+                    **{c: {"type": "string"} for c in LANGS},
                     "check": {"type": "string"},
                     "check_th": {"type": "string"},
                 },
-                "required": ["id", "start", "end", "en", "th", "my", "km", "lo", "vi", "zh", "check", "check_th"],
+                "required": ["id", "start", "end", "en", *LANGS, "check", "check_th"],
                 "additionalProperties": False,
             },
         },
