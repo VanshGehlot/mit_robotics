@@ -15,6 +15,8 @@
 //   * Two buttons, sent to the trainer with the next poll. They never tick a step.
 //       top left  (KEY C): "I need help"
 //       top right (KEY A): "Done, please check"
+//   * The 5-way switch left/right moves the trainee one step back or on ("&nav=-1" / "&nav=1").
+//     Firmware 3 keeps the poll open, so the web, the Wio and the hand check stay in step.
 //   * The Wi-Fi name, password and the laptop's address live in secrets.h, which
 //     is never put in the repository. Copy secrets.example.h to secrets.h first.
 //
@@ -68,6 +70,7 @@ bool pollInProgress = false;
 bool pollResultReady = false;
 bool pollResultOk = false;
 bool pollSendingButton = false;
+bool pollSendingNav = false;
 unsigned long pollStartedAt = 0;
 unsigned long pollLastDataAt = 0;
 ScreenState pollResult;
@@ -77,9 +80,12 @@ bool hasShown = false;
 
 int lastBeepedAlert = 0;
 const char* pendingButton = "";   // "help" or "done", sent with the next poll
+int pendingNav = 0;               // -1 previous step, +1 next step, sent with the next poll
 bool keyAWasDown = false;
 bool keyBWasDown = false;
 bool keyCWasDown = false;
+bool keyLeftWasDown = false;
+bool keyRightWasDown = false;
 
 void readButtons();
 
@@ -320,6 +326,7 @@ void startPoll() {
   pollStartedAt = millis();
   pollLastDataAt = pollStartedAt;
   pollSendingButton = strlen(pendingButton) > 0;
+  pollSendingNav = pendingNav != 0;
   if (!pollClient.connect(SERVER_HOST, SERVER_PORT, POLL_CONNECT_TIMEOUT_MS)) {
     pollClient.stop();
     pollInProgress = false;
@@ -333,6 +340,9 @@ void startPoll() {
                 "&wait=" + String(POLL_WAIT_SECONDS);
   if (pollSendingButton) {
     path += String("&btn=") + pendingButton;
+  }
+  if (pollSendingNav) {
+    path += String("&nav=") + String(pendingNav);
   }
   pollClient.print(String("GET ") + path + " HTTP/1.1\r\n");
   pollClient.print(String("Host: ") + SERVER_HOST + "\r\n");
@@ -370,6 +380,7 @@ void finishPoll() {
     jsonBool(body, "rehearsal", pollResult.rehearsal);
     pollResultOk = true;
     if (pollSendingButton) pendingButton = "";
+    if (pollSendingNav) pendingNav = 0;
   }
   pollClient.stop();
   pollInProgress = false;
@@ -552,7 +563,7 @@ void beepFor(int level) {
 }
 
 // A button press must not wait for a held poll to time out: drop it and send
-// the request in a fresh poll that carries the button.
+// the request in a fresh poll that carries the button or the step move.
 void sendButtonNow() {
   if (pollInProgress) {
     pollClient.stop();
@@ -562,12 +573,14 @@ void sendButtonNow() {
   lastPoll = 0;
 }
 
-// A/B/C actions depend on the visible screen. A press is kept until the next
-// poll takes a help/done request to the trainer.
+// A/B/C and the 5-way switch left/right depend on the visible screen. A press is
+// kept until the next poll takes a help/done request or a step move to the server.
 void readButtons() {
   bool a = digitalRead(WIO_KEY_A) == LOW;
   bool b = digitalRead(WIO_KEY_B) == LOW;
   bool c = digitalRead(WIO_KEY_C) == LOW;
+  bool left = digitalRead(WIO_5S_LEFT) == LOW;
+  bool right = digitalRead(WIO_5S_RIGHT) == LOW;
   if (b && !keyBWasDown) {
     Serial.printf("[button] B: %s\n", wifiPage ? "instruction" : "Wi-Fi status");
     wifiPage = !wifiPage;
@@ -600,10 +613,24 @@ void readButtons() {
       tone(WIO_BUZZER, 700, 60);
       sendButtonNow();
     }
+    if (left && !keyLeftWasDown) {
+      Serial.println("[button] LEFT: previous step");
+      pendingNav = -1;
+      tone(WIO_BUZZER, 700, 50);
+      sendButtonNow();
+    }
+    if (right && !keyRightWasDown) {
+      Serial.println("[button] RIGHT: next step");
+      pendingNav = 1;
+      tone(WIO_BUZZER, 1100, 50);
+      sendButtonNow();
+    }
   }
   keyAWasDown = a;
   keyBWasDown = b;
   keyCWasDown = c;
+  keyLeftWasDown = left;
+  keyRightWasDown = right;
 }
 
 bool changed(const ScreenState& a, const ScreenState& b) {
@@ -630,6 +657,8 @@ void setup() {
   pinMode(WIO_KEY_A, INPUT_PULLUP);
   pinMode(WIO_KEY_B, INPUT_PULLUP);
   pinMode(WIO_KEY_C, INPUT_PULLUP);
+  pinMode(WIO_5S_LEFT, INPUT_PULLUP);
+  pinMode(WIO_5S_RIGHT, INPUT_PULLUP);
   Serial.println("[init] buzzer and buttons ready");
 
   tft.begin();

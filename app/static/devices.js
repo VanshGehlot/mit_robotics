@@ -7,9 +7,31 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const state = { overview: null, sig: "" };
-  const detail = { id: null, data: null, stepKey: "", range: null, live: null, stepsSig: "", nudgesDone: false };
+  const detail = { id: null, data: null, stepKey: "", range: null, live: null, stepsSig: "", nudgesDone: false, motionBeepAt: undefined };
   let draggingKind = null;  // "camera" | "wio" while a device chip is being dragged
   let pollGen = 0;
+  let audioCtx = null;
+
+  // A short beep on this laptop when the hand path moves the trainee to the next step.
+  // The Wio Terminal beeps by itself on the step change.
+  function beep() {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      if (!audioCtx) audioCtx = new Ctx();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      const t = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(880, t);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(0.25, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(t);
+      osc.stop(t + 0.25);
+    } catch (e) { /* the browser may block sound before the first click */ }
+  }
 
   const BONES = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12],
     [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [17, 18], [18, 19], [19, 20], [0, 17]];
@@ -493,13 +515,20 @@
         : seen < 15 ? "No hands in the picture right now."
           : `Hands in the picture ${seen}% of the last seconds${live.pace ? `, ${live.pace}` : ""}.`;
     const list = $("events");
-    const sig = JSON.stringify(live.events || []);
+    const evs = live.events || [];
+    const sig = JSON.stringify(evs);
     if (list.dataset.sig !== sig) {
       list.dataset.sig = sig;
+      const motionEv = evs.find((ev) => ev.source === "motion");
+      if (motionEv) {
+        if (detail.motionBeepAt === undefined) detail.motionBeepAt = motionEv.at;  // no beep for old news
+        else if (motionEv.at !== detail.motionBeepAt) { detail.motionBeepAt = motionEv.at; beep(); }
+      }
       list.textContent = "";
-      if (!(live.events || []).length) list.append(el("li", { class: "empty", text: "Nothing sent yet." }));
-      for (const ev of live.events || []) {
-        const who = ev.source === "trainer" ? "you" : ev.source === "wio" ? "trainee" : "hand check";
+      if (!evs.length) list.append(el("li", { class: "empty", text: "Nothing sent yet." }));
+      for (const ev of evs) {
+        const who = ev.source === "trainer" ? "you" : ev.source === "wio" ? "trainee"
+          : ev.source === "motion" ? "auto step" : "hand check";
         list.append(el("li", {}, el("time", { text: (ev.at || "").slice(11, 19) }),
           el("span", {}, ev.text, " ", el("span", { class: "src", text: `(${who})` }))));
       }
@@ -508,6 +537,8 @@
   }
 
   // The trainee's own hands, drawn over their live picture. Never saved.
+  // Shows: detected hand points and bones, palm centre and picture position, hand boxes,
+  // the recent palm path, and how much of the step's teacher hand path is matched.
   function drawHands() {
     const canvas = $("live-overlay");
     const img = $("live-img");
@@ -518,25 +549,132 @@
       canvas.height = Math.round(box.height * ratio);
     }
     const ctx = canvas.getContext("2d");
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    const hands = (detail.live && detail.live.hands) || [];
-    if (!$("show-points").checked || img.hidden || !img.naturalWidth || !hands.length) return;
+    const live = detail.live;
+    const hands = (live && live.hands) || [];
+    const motion = (live && live.motion) || {};
+    const trail = motion.trail || [];
+    if (!$("show-points").checked || img.hidden || !img.naturalWidth) return;
+
     const scale = Math.min(box.width / img.naturalWidth, box.height / img.naturalHeight);
     const w = img.naturalWidth * scale, h = img.naturalHeight * scale;
     const x0 = (box.width - w) / 2, y0 = (box.height - h) / 2;
+    const toPx = (p) => [x0 + p[0] * w, y0 + p[1] * h];
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+
+    // 1. The recent path of the palm centre (the motion that auto-advance matches).
+    if (trail.length > 1) {
+      for (let i = 1; i < trail.length; i++) {
+        const [ax, ay] = toPx(trail[i - 1]), [bx, by] = toPx(trail[i]);
+        ctx.strokeStyle = `rgba(255, 209, 102, ${0.18 + 0.72 * (i / trail.length)})`;
+        ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+      }
+      const [sx, sy] = toPx(trail[0]);
+      ctx.fillStyle = "rgba(255, 209, 102, 0.9)";
+      ctx.beginPath(); ctx.arc(sx, sy, 3.5, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // 2. Each detected hand: box, bones, joints, palm centre and its picture position.
+    let biggest = null;
     for (const hand of hands) {
-      const pts = (hand.points || []).map((p) => [x0 + p[0] * w, y0 + p[1] * h]);
+      const norm = hand.points || [];
+      const pts = norm.map(toPx);
       if (pts.length < 21) continue;
-      ctx.strokeStyle = hand.side === "left" ? "#f0b43c" : "#58d1b3";
-      ctx.fillStyle = "#ffffff";
+      const color = hand.side === "left" ? "#f0b43c" : "#58d1b3";
+      const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+      const pad = 10;
+      const bx = Math.min(...xs) - pad, by = Math.min(...ys) - pad;
+      const bw = Math.max(...xs) - bx + pad, bh = Math.max(...ys) - by + pad;
+      ctx.fillStyle = hand.side === "left" ? "rgba(240,180,60,0.08)" : "rgba(88,209,179,0.08)";
+      ctx.strokeStyle = hand.side === "left" ? "rgba(240,180,60,0.75)" : "rgba(88,209,179,0.75)";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 5]);
+      ctx.beginPath(); ctx.rect(bx, by, bw, bh); ctx.fill(); ctx.stroke();
+      ctx.setLineDash([]);
+      const score = typeof hand.score === "number" ? ` ${Math.round(hand.score * 100)}%` : "";
+      ctx.font = "600 11px ui-sans-serif, system-ui, sans-serif";
+      ctx.textBaseline = "bottom";
+      ctx.fillStyle = color;
+      ctx.fillText(`Hand ${hand.side || "?"}${score}`, bx, Math.max(12, by - 3));
+
+      // bones and joints
+      ctx.strokeStyle = color;
       ctx.lineWidth = 2.5;
-      ctx.lineCap = "round";
       ctx.beginPath();
       for (const [a, b] of BONES) { ctx.moveTo(pts[a][0], pts[a][1]); ctx.lineTo(pts[b][0], pts[b][1]); }
       ctx.stroke();
-      for (const [x, y] of pts) { ctx.beginPath(); ctx.arc(x, y, 2.6, 0, Math.PI * 2); ctx.fill(); }
+      for (let i = 0; i < pts.length; i++) {
+        ctx.fillStyle = i === 0 ? "#ffffff" : "#0c1a16";
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(pts[i][0], pts[i][1], i === 0 ? 4.2 : 2.8, 0, Math.PI * 2);
+        ctx.fill(); if (i !== 0) ctx.stroke();
+      }
+
+      // palm centre: midpoint of wrist (0) and middle-finger base (9), the same point
+      // the server uses for the motion trail and hand size.
+      const palmNorm = [(norm[0][0] + norm[9][0]) / 2, (norm[0][1] + norm[9][1]) / 2];
+      const palmSize = Math.hypot(norm[9][0] - norm[0][0], norm[9][1] - norm[0][1]);
+      const [px, py] = toPx(palmNorm);
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(px, py, 6, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px - 10, py); ctx.lineTo(px + 10, py);
+      ctx.moveTo(px, py - 10); ctx.lineTo(px, py + 10); ctx.stroke();
+      ctx.font = "600 11px ui-sans-serif, system-ui, sans-serif";
+      ctx.textBaseline = "middle";
+      const label = `palm ${palmNorm[0].toFixed(2)}, ${palmNorm[1].toFixed(2)} · size ${palmSize.toFixed(2)}`;
+      const tw = ctx.measureText(label).width;
+      const lx = Math.max(4, Math.min(box.width - tw - 10, px + 12));
+      const ly = Math.max(14, Math.min(box.height - 14, py - 16));
+      ctx.fillStyle = "rgba(8, 20, 18, 0.72)";
+      ctx.fillRect(lx - 4, ly - 8, tw + 8, 16);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(label, lx, ly);
+      if (!biggest || palmSize > biggest.size) biggest = { norm: palmNorm, size: palmSize };
     }
+
+    // 3. HUD: detection count, palm position and the hand-path match progress.
+    const cov = Math.max(0, Math.min(1, Number(motion.coverage) || 0));
+    const thr = Math.max(0, Math.min(1, Number(motion.threshold) || 0));
+    const hudW = Math.min(252, box.width - 20), hudH = 92;
+    ctx.fillStyle = "rgba(8, 20, 18, 0.78)";
+    ctx.strokeStyle = "rgba(255,255,255,0.16)";
+    ctx.lineWidth = 1;
+    if (ctx.roundRect) {
+      ctx.beginPath(); ctx.roundRect(10, 10, hudW, hudH, 10); ctx.fill(); ctx.stroke();
+    } else {
+      ctx.fillRect(10, 10, hudW, hudH);
+    }
+    ctx.textBaseline = "top";
+    ctx.font = "600 12px ui-sans-serif, system-ui, sans-serif";
+    ctx.fillStyle = hands.length ? "#58d1b3" : "#c9d3cf";
+    ctx.fillText(`Hand detection: ${hands.length ? `${hands.length} hand${hands.length > 1 ? "s" : ""}` : "no hands"}`, 20, 18);
+    ctx.font = "11px ui-sans-serif, system-ui, sans-serif";
+    ctx.fillStyle = "#e8efec";
+    ctx.fillText(biggest ? `Palm position: x ${biggest.norm[0].toFixed(2)}, y ${biggest.norm[1].toFixed(2)}` : "Palm position: —", 20, 36);
+    const pct = Math.round(cov * 100), need = Math.round(thr * 100);
+    const note = motion.template === false ? "no teacher hand path for this step"
+      : motion.auto === false ? "auto-advance is off" : `needs ${need}%`;
+    ctx.fillStyle = motion.template !== false && cov >= thr ? "#58d1b3" : "#ffd166";
+    ctx.fillText(`Motion match: ${pct}% (${note})`, 20, 53);
+    // progress bar
+    const barX = 20, barY = 74, barW = hudW - 20, barH = 8;
+    ctx.fillStyle = "rgba(255,255,255,0.14)";
+    ctx.fillRect(barX, barY, barW, barH);
+    ctx.fillStyle = thr > 0 && cov >= thr ? "#58d1b3" : "#ffd166";
+    ctx.fillRect(barX, barY, Math.round(barW * cov), barH);
+    if (thr > 0) {
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(barX + Math.round(barW * thr) - 1, barY - 2, 2, barH + 4);
+    }
+    ctx.fillStyle = "rgba(201,211,207,0.85)";
+    ctx.font = "10px ui-sans-serif, system-ui, sans-serif";
+    ctx.fillText("\u2014 palm trail    \u25CF joint    \u2501 bones", 20, barY + barH + 4);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
 
@@ -553,20 +691,40 @@
     }
   }
 
+  let detailRefreshing = false, detailRefreshAgain = false;
+
+  async function refreshDetail() {
+    if (detailRefreshing) { detailRefreshAgain = true; return; }
+    detailRefreshing = true;
+    do {
+      detailRefreshAgain = false;
+      const id = detail.id;
+      if (!id) break;
+      try {
+        const d = await api("GET", `/api/devices/trainee?id=${encodeURIComponent(id)}`);
+        if (detail.id !== id) { detailRefreshAgain = false; break; }
+        renderDetail(d);
+        clearErr();
+      } catch (e) {
+        if (detail.id === id) showErr(e);
+      }
+    } while (detailRefreshAgain);
+    detailRefreshing = false;
+  }
+
   async function detailLoop(id) {
     const gen = ++pollGen;
     liveLoop(id, gen);
     while (gen === pollGen && detail.id === id) {
-      try {
-        const d = await api("GET", `/api/devices/trainee?id=${encodeURIComponent(id)}`);
-        if (gen !== pollGen || detail.id !== id) return;
-        renderDetail(d);
-        clearErr();
-      } catch (e) {
-        if (gen === pollGen) showErr(e);
-      }
+      await refreshDetail();
       await sleep(1000);
     }
+  }
+
+  function watchChanges() {
+    if (!window.EventSource) return;
+    const es = new EventSource("/api/devices/events");
+    es.onmessage = () => { if (detail.id) refreshDetail(); };
   }
 
   async function liveLoop(id, gen) {
@@ -719,5 +877,6 @@
   video.addEventListener("click", () => { if (video.paused) playExpert(); else video.pause(); });
   setInterval(keepLooping, 100);
 
+  watchChanges();
   route();
 })();
