@@ -4,10 +4,14 @@
 // its stream is, so the trainer can drag it onto a trainee at /devices.
 //
 // Board: "XIAO_ESP32S3". Open Serial Monitor at 115200 baud for diagnostics.
+//
+// Everything that touches Wi-Fi runs on the Arduino main task. The heartbeat
+// is sent from loop() while nobody is watching and between frames while the
+// stream is open, so there is no second task sharing WiFiClient/WebServer
+// state (that concurrency asserted in xQueueSemaphoreTake on arduino-esp32 3.x).
 
 #include <WiFi.h>
 #include <WebServer.h>
-#include <HTTPClient.h>
 #include "esp_camera.h"
 
 // ----- Configuration: WIFI_SSID, WIFI_PASSWORD, SERVER_HOST, SERVER_PORT -----
@@ -21,15 +25,18 @@ const char* DEVICE_NAME = "Camera 1";
 const unsigned long HEARTBEAT_INTERVAL_MS = 2000;
 const unsigned long WIFI_CONNECT_TIMEOUT_MS = 20000;
 const unsigned long WIFI_RETRY_INTERVAL_MS = 10000;
+const unsigned long HTTP_TIMEOUT_MS = 1500;
 
 WebServer server(80);
 unsigned long lastWifiTry = 0;
+unsigned long lastHeartbeat = 0;
+bool lastBeatOk = false;
+bool firstBeat = true;
 
 void connectWiFi() {
   lastWifiTry = millis();
   Serial.printf("[wifi] connecting to '%s'\n", WIFI_SSID);
   WiFi.mode(WIFI_STA);
-  WiFi.setAutoReconnect(true);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   unsigned long t0 = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - t0 < WIFI_CONNECT_TIMEOUT_MS) {
@@ -46,6 +53,50 @@ void connectWiFi() {
   }
 }
 
+// One short POST /api/devices/heartbeat. Uses a plain WiFiClient with timeouts so
+// it can never stall the stream for long.
+bool sendHeartbeat() {
+  if (WiFi.status() != WL_CONNECTED) return false;
+  String path = String("/api/devices/heartbeat");
+  String body = String("{\"id\":\"") + DEVICE_ID + "\",\"kind\":\"camera\",\"name\":\"" + DEVICE_NAME
+                 + "\",\"stream_url\":\"http://" + WiFi.localIP().toString() + "/stream\""
+                 + ",\"rssi\":" + String(WiFi.RSSI())
+                 + ",\"uptime\":" + String(millis() / 1000) + "}";
+  WiFiClient client;
+  if (!client.connect(SERVER_HOST, SERVER_PORT, HTTP_TIMEOUT_MS)) return false;
+  client.setTimeout(HTTP_TIMEOUT_MS);
+  String req = String("POST ") + path + " HTTP/1.1\r\nHost: " + SERVER_HOST + ":" + String(SERVER_PORT)
+               + "\r\nContent-Type: application/json\r\nContent-Length: " + String(body.length())
+               + "\r\nConnection: close\r\n\r\n" + body;
+  size_t sent = client.write((const uint8_t*)req.c_str(), req.length());
+  if (sent != req.length()) {
+    client.stop();
+    return false;
+  }
+  unsigned long t0 = millis();
+  while (client.connected() && !client.available() && millis() - t0 < HTTP_TIMEOUT_MS) {
+    delay(2);
+  }
+  if (!client.available()) {
+    client.stop();
+    return false;
+  }
+  String status = client.readStringUntil('\n');
+  client.stop();
+  return status.indexOf(" 200 ") > 0;
+}
+
+void heartbeatTick() {
+  if (millis() - lastHeartbeat < HEARTBEAT_INTERVAL_MS) return;
+  lastHeartbeat = millis();
+  bool ok = sendHeartbeat();
+  if (firstBeat || ok != lastBeatOk) {
+    Serial.printf("[heartbeat] %s\n", ok ? "server answered" : "server unreachable");
+    lastBeatOk = ok;
+    firstBeat = false;
+  }
+}
+
 void streamCamera() {
   auto client = server.client();
   client.print("HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=muekruframe\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n");
@@ -57,46 +108,10 @@ void streamCamera() {
     esp_camera_fb_return(frame);
     if (!ok) break;
     client.print("\r\n");
+    heartbeatTick();  // keep the device online while a viewer is connected
     delay(5);
   }
   client.stop();
-}
-
-bool sendHeartbeat() {
-  String url = String("http://") + SERVER_HOST + ":" + String(SERVER_PORT) + "/api/devices/heartbeat";
-  String payload = String("{\"id\":\"") + DEVICE_ID + "\",\"kind\":\"camera\",\"name\":\"" + DEVICE_NAME
-                 + "\",\"stream_url\":\"http://" + WiFi.localIP().toString() + "/stream\""
-                 + ",\"rssi\":" + String(WiFi.RSSI())
-                 + ",\"uptime\":" + String(millis() / 1000) + "}";
-  WiFiClient client;
-  HTTPClient http;
-  http.setTimeout(2500);
-  http.setConnectTimeout(2500);
-  if (!http.begin(client, url)) return false;
-  http.addHeader("Content-Type", "application/json");
-  int code = http.POST(payload);
-  http.end();
-  return code == 200;
-}
-
-// Runs on its own FreeRTOS task so a long MJPEG stream in loop() never
-// delays the heartbeat.
-void heartbeatTask(void *arg) {
-  bool lastOk = false;
-  bool first = true;
-  for (;;) {
-    if (WiFi.status() != WL_CONNECTED) {
-      if (millis() - lastWifiTry > WIFI_RETRY_INTERVAL_MS) connectWiFi();
-    } else {
-      bool ok = sendHeartbeat();
-      if (first || ok != lastOk) {
-        Serial.printf("[heartbeat] %s\n", ok ? "server answered" : "server unreachable");
-        lastOk = ok;
-        first = false;
-      }
-    }
-    vTaskDelay(pdMS_TO_TICKS(HEARTBEAT_INTERVAL_MS));
-  }
 }
 
 void setup() {
@@ -138,6 +153,9 @@ void setup() {
     Serial.println("Horizontal flip unavailable");
   }
 
+  // Join the Wi-Fi before opening the stream server, so the network stack is up.
+  connectWiFi();
+
   server.on("/", HTTP_GET, []() {
     server.send(200, "text/html", "<meta name=viewport content='width=device-width,initial-scale=1'><title>MueKru</title><body style='background:#112634;color:white;text-align:center;font:16px sans-serif'><h2>MueKru &middot; Live</h2><img style='width:96%;max-width:900px' src='/stream'>");
   });
@@ -145,14 +163,14 @@ void setup() {
   server.begin();
   Serial.println("[cam] stream server on port 80");
 
-  connectWiFi();
-
-  // Core 1 keeps the camera capture pipeline warm; the task sleeps 2 s at a time
-  // so the stream still gets the core.
-  xTaskCreatePinnedToCore(heartbeatTask, "heartbeat", 8192, NULL, 1, NULL, 1);
+  heartbeatTick();
 }
 
 void loop() {
+  if (WiFi.status() != WL_CONNECTED && millis() - lastWifiTry > WIFI_RETRY_INTERVAL_MS) {
+    connectWiFi();
+  }
+  heartbeatTick();
   server.handleClient();
   delay(2);
 }
