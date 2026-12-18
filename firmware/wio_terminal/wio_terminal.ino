@@ -87,8 +87,11 @@ bool keyBWasDown = false;
 bool keyCWasDown = false;
 bool keyLeftWasDown = false;
 bool keyRightWasDown = false;
+bool doneFlash = false;
+unsigned long doneFlashUntil = 0;
 
 void readButtons();
+void drawDoneFlash();
 
 // ---------------------------------------------------------------- Wi-Fi
 
@@ -475,6 +478,16 @@ void drawDoneScreen(const ScreenState& s) {
   tft.setTextDatum(TL_DATUM);
 }
 
+// A quick confirmation shown when the trainee presses the physical Done button.
+void drawDoneFlash() {
+  tft.fillScreen(TFT_GREEN);
+  const int cx = 160, cy = 120;
+  for (int w = -7; w <= 7; w++) {
+    tft.drawLine(cx - 38, cy + w, cx - 10, cy + 28 + w, TFT_WHITE);
+    tft.drawLine(cx - 10, cy + 28 + w, cx + 48, cy - 34 + w, TFT_WHITE);
+  }
+}
+
 void drawScreen(const ScreenState& s) {
   tft.fillScreen(TFT_BLACK);
 
@@ -640,6 +653,9 @@ void readButtons() {
     if (a && !keyAWasDown) {
       Serial.println("[button] A: done, please check");
       pendingButton = "done";
+      doneFlash = true;
+      doneFlashUntil = millis() + 1000;
+      drawDoneFlash();
       tone(WIO_BUZZER, 1200, 60);
       sendButtonNow();
     }
@@ -720,6 +736,12 @@ void setup() {
 void loop() {
   readButtons();
 
+  if (doneFlash && (long)(millis() - doneFlashUntil) >= 0) {
+    doneFlash = false;
+    if (wifiPage) drawWifiScreen();
+    else drawScreen(shown);
+  }
+
   if (manualReconnectRequested) {
     manualReconnectRequested = false;
     Serial.println("[wifi] manual reconnect requested from status screen");
@@ -786,7 +808,7 @@ void loop() {
     if (!hasShown || changed(next, shown)) {
       shown = next;
       hasShown = true;
-      if (!wifiPage) drawScreen(shown);
+      if (!wifiPage && !doneFlash) drawScreen(shown);
       if (newAlert) {            // draw first, then sound, so the eye and the ear agree
         lastBeepedAlert = next.alertId;
         Serial.printf("[alert] level %d: %s\n", next.alertLevel, next.alert.c_str());

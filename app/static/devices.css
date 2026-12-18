@@ -152,7 +152,7 @@ input, select { height: 44px; border-radius: 8px; border: 1px solid var(--line-2
   .bar-actions { display: none; }
 }
 
-/* a session's lessons, in order */
+/* one lesson assigned to a session */
 .lesson-pick > span { font-size: 14px; font-weight: 600; color: var(--muted); }
 .lesson-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .lesson-list li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 9px; background: rgba(21, 33, 29, 0.05); }
@@ -182,3 +182,18 @@ input, select { height: 44px; border-radius: 8px; border: 1px solid var(--line-2
 .vqa-line[data-state="good"] { color: var(--accent); font-weight: 600; }
 .vqa-line[data-state="off"] { color: var(--muted); }
 .vqa-line[data-state="waiting"] { color: var(--amber); }
+
+/* /lesson/trainee: grid of steps + the teacher's recording clip for each */
+.step-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 18px; }
+.step-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; cursor: pointer; transition: border-color 120ms, box-shadow 120ms; display: flex; flex-direction: column; gap: 8px; }
+.step-card:hover { border-color: var(--line-2); }
+.step-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.step-card.on { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(15, 74, 58, 0.18); }
+.step-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.step-num { font-size: 15px; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: 0.02em; }
+.step-current-badge { font-size: 12px; font-weight: 700; color: #fff; background: var(--accent); border-radius: 999px; padding: 3px 9px; }
+.step-clip-box { aspect-ratio: 16 / 10; background: #0c1a16; border-radius: 10px; overflow: hidden; }
+.step-clip { width: 100%; height: 100%; object-fit: contain; display: block; }
+.step-card-text { font-size: 17px; font-weight: 600; color: var(--ink); }
+.step-card-th { font-size: 15px; color: var(--muted); }
+.grid-empty { grid-column: 1 / -1; }
