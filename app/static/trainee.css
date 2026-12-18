@@ -1,0 +1,49 @@
+/* A trainee's own screen, /trainee/<id>. View only. Same tokens and top bar as /onboard and /lesson. */
+:root {
+  --ink: #15211d; --ink-2: #3c4945; --muted: #66736e; --muted-2: #95a09b;
+  --paper: #f5f4ef; --card: #ffffff; --line: rgba(21, 33, 29, 0.10); --line-2: rgba(21, 33, 29, 0.20);
+  --accent: #0f4a3a; --accent-hover: #0b3a2d; --accent-soft: #e6efeb;
+  --rose: #b32a44; --amber-soft: #fdf1d6; --mark: #c98a12;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font-family: "Bai Jamjuree", sans-serif; background: var(--paper); color: var(--ink); min-height: 100vh; line-height: 1.4; }
+[hidden] { display: none !important; }
+
+/* top bar */
+.bar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 18px; height: 64px; padding: 0 24px; background: var(--paper); border-bottom: 1px solid var(--line); }
+.brand { display: flex; align-items: baseline; gap: 10px; text-decoration: none; color: var(--ink); white-space: nowrap; flex: none; }
+.brand b { font-size: 24px; font-weight: 700; }
+.brand span { font-size: 20px; color: var(--muted); }
+.bar-right { margin-left: auto; display: flex; align-items: center; gap: 8px; flex: none; }
+.chip { height: 34px; padding: 0 12px; border-radius: 999px; background: rgba(21, 33, 29, 0.05); display: inline-flex; align-items: center; font-size: 14px; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.chip.warn { background: var(--amber-soft); color: var(--ink-2); }
+
+/* page */
+.wrap { max-width: 1600px; margin: 0 auto; padding: 24px; }
+.empty { margin: 80px auto; max-width: 560px; text-align: center; font-size: 22px; color: var(--muted); }
+.lesson { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(360px, 1fr); gap: 24px; align-items: start; }
+.video-card, .step-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; }
+.video-card video { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #111; border-radius: 10px; }
+.step-card { padding: 24px 28px; display: flex; flex-direction: column; gap: 12px; min-height: 100%; }
+.eyebrow { margin: 0; display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; color: var(--muted); }
+.tag { font-size: 13px; font-weight: 600; padding: 2px 10px; border-radius: 999px; background: var(--amber-soft); color: #8a5a00; }
+.step-no { margin: 0; font-size: 18px; font-weight: 700; color: var(--accent); }
+.desc { margin: 0; font-size: 40px; line-height: 1.2; font-weight: 600; }
+.desc-th { margin: 0; font-size: 26px; color: var(--ink-2); }
+.locked { margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--rose); color: #fff; font-weight: 600; }
+.alert { padding: 14px 16px; border-radius: 12px; font-size: 22px; font-weight: 600; background: #f59e0b; color: #111; }
+.alert[data-level="2"] { background: var(--rose); color: #fff; }
+.alert[data-level="3"] { background: var(--accent); color: #fff; }
+
+
+
+@media (max-width: 1000px) {
+  .lesson { grid-template-columns: 1fr; }
+  .brand span, #who { display: none; }
+  .desc { font-size: 30px; }
+}
+@media (max-width: 640px) {
+  .bar { padding: 0 16px; gap: 10px; }
+  .wrap { padding: 16px; }
+    }

@@ -37,13 +37,32 @@ def blank() -> dict:
     return {"accounts": [], "sessions": []}
 
 
+def pin(rid) -> str:
+    """"" means the lesson open in the demo. A session stores which recording that
+    is at the moment it is chosen, so switching the demo later moves no trainee."""
+    return rid if isinstance(rid, str) and rid else recordings.active_id()
+
+
 def load() -> dict:
     d = S.read_json(store_path(), None)
     if not isinstance(d, dict):
         return blank()
     accounts = [a for a in (d.get("accounts") or []) if isinstance(a, dict) and a.get("id")]
     sessions = [s for s in (d.get("sessions") or []) if isinstance(s, dict) and s.get("id")]
-    return {"accounts": accounts, "sessions": sessions}
+    out = {"accounts": accounts, "sessions": sessions}
+    changed = False
+    for s in sessions:  # older sessions may still say "the lesson open in the demo": pin it once
+        rids = session_lessons(s)
+        if "" in rids:
+            pinned = []
+            for r in (pin(r) for r in rids):
+                if r not in pinned:
+                    pinned.append(r)
+            s["recording_ids"], s["recording_id"] = pinned, pinned[0]
+            changed = True
+    if changed:
+        save(out)
+    return out
 
 
 def save(d: dict) -> None:
@@ -86,6 +105,19 @@ def lesson_title(rid: str) -> str:
     return "Demo recording" if rid == recordings.ORIGINAL else "Untitled"
 
 
+def session_lessons(s) -> list:
+    """The session's lessons in order. "" means the lesson open in the demo.
+    Older sessions have only "recording_id"; that is a list of one."""
+    if not isinstance(s, dict):
+        return [""]
+    rids = s.get("recording_ids")
+    if isinstance(rids, list):
+        out = [r for r in rids if isinstance(r, str)]
+        if out:
+            return out
+    return [s.get("recording_id") or ""]
+
+
 def session_view(s: dict) -> dict:
     people = []
     for p in s.get("attendees") or []:
@@ -98,6 +130,8 @@ def session_view(s: dict) -> dict:
         "trainer_name": s.get("trainer_name") or "",
         "recording_id": s.get("recording_id") or "",
         "recording_title": lesson_title(s.get("recording_id") or ""),
+        "recording_ids": session_lessons(s),
+        "lessons": [{"id": r, "title": lesson_title(r)} for r in session_lessons(s)],
         "created": s.get("created"),
         "attendees": people,
     }
@@ -163,6 +197,7 @@ def add_session(body: dict) -> dict:
     recording_id = body.get("recording_id") or ""
     if not isinstance(recording_id, str):
         raise err(400, "The lesson must be chosen from the list")
+    recording_id = pin(recording_id)
     if recording_id and not recordings.ID_RE.match(recording_id):
         raise err(400, "No such lesson")
     with S.LOCK:
@@ -181,6 +216,7 @@ def add_session(body: dict) -> dict:
             "trainer_id": trainer["id"],
             "trainer_name": trainer.get("name") or "",
             "recording_id": recording_id,
+            "recording_ids": [recording_id],
             "created": S.now_iso(),
             "attendees": [],
         }
@@ -251,6 +287,10 @@ def attend(body: dict) -> dict:
         else:
             people.append({"id": trainee["id"], "name": trainee.get("name") or "", "at": now})
         session["attendees"] = people
+        for other in d["sessions"]:  # a trainee is in one session at a time
+            if other is not session and other.get("attendees"):
+                other["attendees"] = [p for p in other["attendees"]
+                                      if not (isinstance(p, dict) and p.get("id") == trainee["id"])]
         save(d)
         return session_view(session)
 

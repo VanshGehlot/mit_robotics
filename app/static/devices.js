@@ -144,7 +144,7 @@
   function lessonOptions(select, lessons, chosen) {
     select.textContent = "";
     const open = (lessons || []).find((l) => l.active);
-    select.append(el("option", { value: "", text: `The lesson open in the demo${open ? ` (${open.title})` : ""}` }));
+    select.append(el("option", { value: "", text: `The demo's lesson right now${open ? ` (${open.title})` : ""}` }));
     for (const l of lessons || []) select.append(el("option", { value: l.id, text: l.title }));
     select.value = chosen || "";
   }
@@ -181,16 +181,37 @@
       lesson.steps ? `${lesson.steps} steps` : "",
     ].filter(Boolean).join(", ");
 
-    const select = el("select", { "aria-label": "Lesson for this session" });
-    lessonOptions(select, state.overview.lessons, s.recording_id);
-    select.addEventListener("change", async () => {
-      select.disabled = true;
+    // The session's lessons, in order. Each trainee keeps their place in every one.
+    const all = state.overview.lessons || [];
+    const openNow = all.find((l) => l.active);
+    const titleOf = (rid) => rid ? ((all.find((l) => l.id === rid) || {}).title || "Untitled")
+      : `The demo's lesson right now${openNow ? ` (${openNow.title})` : ""}`;
+    const rids = s.recording_ids && s.recording_ids.length ? s.recording_ids : [s.recording_id || ""];
+    const setLessons = async (next, ctl) => {
+      ctl.disabled = true;
       try {
-        applyOverview(await api("POST", "/api/devices/lesson", { session_id: s.id, recording_id: select.value }), true);
+        applyOverview(await api("POST", "/api/devices/lesson", { session_id: s.id, recording_ids: next }), true);
         clearErr();
-      } catch (err) { select.disabled = false; showErr(err); }
+      } catch (err) { ctl.disabled = false; showErr(err); }
+    };
+    const chips = el("ol", { class: "lesson-list" });
+    rids.forEach((rid, i) => {
+      const li = el("li", {}, el("b", { text: String(i + 1) }), el("span", { text: titleOf(rid) }));
+      if (rids.length > 1) {
+        const x = el("button", { class: "x", type: "button", title: "Take this lesson out of the session", "aria-label": `Remove ${titleOf(rid)}` }, "\u00d7");
+        x.addEventListener("click", (e) => { e.stopPropagation(); setLessons(rids.filter((r) => r !== rid), x); });
+        li.append(x);
+      }
+      chips.append(li);
     });
-    const pick = el("label", { class: "lesson-pick" }, el("span", { text: "Lesson they practise" }), select);
+    const select = el("select", { "aria-label": "Add a lesson to this session" });
+    select.append(el("option", { value: "-", text: "+ Add a lesson" }));
+    if (!rids.includes("")) select.append(el("option", { value: "", text: titleOf("") }));
+    for (const l of all) if (!rids.includes(l.id)) select.append(el("option", { value: l.id, text: l.title }));
+    select.value = "-";
+    select.addEventListener("change", () => { if (select.value !== "-") setLessons(rids.concat([select.value]), select); });
+    const pick = el("div", { class: "lesson-pick" }, el("span", { text: rids.length > 1 ? "Lessons they practise, in order" : "Lesson they practise" }),
+      chips, select.options.length > 1 ? select : null);
 
     const tags = el("p", { class: "meta" }, meta);
     if (lesson.open === false) tags.append(" ", el("span", { class: "tag rose", text: lesson.why || "Not open" }));
@@ -233,6 +254,7 @@
       if (e.target === row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); open(); }
     });
     const who = el("div", { class: "who" }, el("b", { text: p.name || p.id }));
+    if (p.lesson_count > 1) who.append(el("span", { class: "step-pill", title: p.lesson_title || "", text: `Lesson ${p.lesson_number} of ${p.lesson_count}` }));
     if (p.total) who.append(el("span", { class: "step-pill", text: `Step ${p.step} of ${p.total}` }));
     if (p.camera && p.camera_online && p.status && p.status.code !== "wait") {
       who.append(el("span", { class: "step-pill", "data-level": p.status.level, text: p.status.text }));
@@ -364,6 +386,20 @@
     $("locked").textContent = d.lesson.open ? "" : (d.lesson.why || "This lesson is not open.");
     $("teacher-words").textContent = d.teacher.words || "";
     updateStepButtons(d);
+    $("detail-screen").href = `/trainee/${encodeURIComponent(d.trainee.id)}`;
+    const pickLesson = $("detail-lesson");
+    const plan = d.lessons || [];
+    pickLesson.hidden = plan.length < 2;
+    const planSig = JSON.stringify(plan.map((l) => [l.rid, l.title, l.at, l.steps, l.current]));
+    if (pickLesson.dataset.sig !== planSig && document.activeElement !== pickLesson) {
+      pickLesson.dataset.sig = planSig;
+      pickLesson.textContent = "";
+      for (const l of plan) {
+        pickLesson.append(el("option", { value: l.rid,
+          text: `Lesson ${l.number}: ${l.title}${l.steps ? ` (step ${l.at} of ${l.steps})` : ""}` }));
+        if (l.current) pickLesson.value = l.rid;
+      }
+    }
 
     $("request").hidden = !d.request;
     if (d.request) $("request-text").textContent = d.request.kind === "help" ? "The trainee asks for help." : "The trainee says: done, please check.";
@@ -631,6 +667,18 @@
   $("detail-back").addEventListener("click", () => { location.hash = ""; });
   $("step-prev").addEventListener("click", () => changeStep({ delta: -1 }));
   $("step-next").addEventListener("click", () => changeStep({ delta: 1 }));
+  $("detail-lesson").addEventListener("change", async () => {
+    const pick = $("detail-lesson");
+    if (!detail.id) return;
+    pick.disabled = true;
+    try {
+      renderDetail(await api("POST", "/api/devices/trainee/lesson", { trainee_id: detail.id, recording_id: pick.value }));
+      playExpert();
+      clearErr();
+    } catch (e) { showErr(e); }
+    pick.disabled = false;
+    pick.blur();
+  });
   $("show-points").addEventListener("change", drawHands);
   $("request-clear").addEventListener("click", async () => {
     if (!detail.id) return;

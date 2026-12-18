@@ -181,6 +181,69 @@ try:
     call("POST", "/api/devices/ack", {"trainee_id": tid})
     check("the trainer can mark it seen", call("GET", f"/api/devices/trainee?id={tid}")[1].get("request") is None)
 
+    # Each trainee has their own place, and the shared demo screen never moves with it.
+    demo = {k: call("GET", "/api/state")[1].get(k) for k in ("step", "screen")}
+    _, trainee2 = call("POST", "/api/accounts", {"role": "trainee", "name": "Mai"})
+    t2 = trainee2["id"]
+    call("POST", "/api/sessions/attend", {"session_id": session["id"], "trainee_id": t2})
+    want2 = min(2, total)
+    call("POST", "/api/devices/step", {"trainee_id": t2, "delta": 1})
+    d2 = call("GET", f"/api/devices/trainee?id={t2}")[1]
+    d1 = call("GET", f"/api/devices/trainee?id={tid}")[1]
+    check("two trainees in one session keep their own step",
+          d1["step"]["number"] == 1 and d2["step"]["number"] == want2, f"{d1['step']['number']} and {d2['step']['number']}")
+    check("a trainee's step never moves the shared demo screen",
+          {k: call("GET", "/api/state")[1].get(k) for k in ("step", "screen")} == demo)
+
+    # A session may hold several lessons; a trainee keeps their place in each.
+    first = ov["sessions"][0]["recording_id"]
+    others = [l["id"] for l in call("GET", "/api/devices")[1]["lessons"] if l["id"] != first]
+    if others:
+        st, ov2 = call("POST", "/api/devices/lesson", {"session_id": session["id"], "recording_ids": [first, others[0]]})
+        check("a session can hold several lessons", st == 200 and len(ov2["sessions"][0]["lessons"]) == 2)
+        _, d2 = call("POST", "/api/devices/trainee/lesson", {"trainee_id": t2, "delta": 1})
+        check("a trainee can move on to the next lesson",
+              d2["lesson"]["number"] == 2 and d2["lesson"]["count"] == 2 and d2["step"]["number"] <= 1)
+        _, d2 = call("POST", "/api/devices/trainee/lesson", {"trainee_id": t2, "delta": -1})
+        check("going back to the first lesson keeps their place", d2["step"]["number"] == want2, str(d2["step"]["number"]))
+        check("the other trainee stays where they were",
+              call("GET", f"/api/devices/trainee?id={tid}")[1]["lesson"]["number"] == 1 and wio()["step"] == 1)
+        st, _ = call("POST", "/api/devices/trainee/lesson", {"trainee_id": t2, "recording_id": "r-00000000-000000-0000"})
+        check("a lesson that is not in the session is refused", st == 400, str(st))
+        call("POST", "/api/devices/lesson", {"session_id": session["id"], "recording_ids": [first]})
+    else:
+        print("SKIP  several lessons (only one recording here)")
+
+    # Nothing done on the demo screen reaches a trainee: not the step, not the recording.
+    before_t = call("GET", f"/api/devices/trainee?id={tid}")[1]
+    call("POST", "/api/step", {"delta": 1})
+    call("POST", "/api/screen", {"screen": 2})
+    after_t = call("GET", f"/api/devices/trainee?id={tid}")[1]
+    check("the demo's step and screen do not move a trainee",
+          (after_t["lesson"]["rid"], after_t["step"]["number"]) == (before_t["lesson"]["rid"], before_t["step"]["number"]))
+    check("a session never stores 'the lesson open in the demo', only a real recording",
+          all(r for s in call("GET", "/api/accounts")[1]["sessions"] for r in s["recording_ids"]))
+    switch_to = [l["id"] for l in call("GET", "/api/devices")[1]["lessons"] if not l["active"]]
+    if switch_to:
+        st, _ = call("POST", f"/api/rec/{switch_to[0]}/activate", {})
+        after_t = call("GET", f"/api/devices/trainee?id={tid}")[1]
+        check("switching the demo's recording does not switch a trainee's lesson",
+              st == 200 and after_t["lesson"]["rid"] == before_t["lesson"]["rid"]
+              and after_t["step"]["number"] == before_t["step"]["number"], f"{st} {after_t['lesson']['rid']}")
+    else:
+        print("SKIP  demo recording switch (only one recording here)")
+
+    # A trainee is in one session at a time.
+    _, s2 = call("POST", "/api/sessions", {"title": "Other", "trainer_id": trainer["id"]})
+    call("POST", "/api/sessions/attend", {"session_id": s2["id"], "trainee_id": t2})
+    by_id = {s["id"]: [p["id"] for p in s["attendees"]] for s in call("GET", "/api/accounts")[1]["sessions"]}
+    check("joining a new session leaves the old one", t2 in by_id[s2["id"]] and t2 not in by_id[session["id"]])
+    try:
+        page = urllib.request.urlopen(BASE + "/trainee/" + t2, timeout=8)
+        check("the trainee's own page is served at /trainee/<id>", page.status == 200 and b"trainee.js" in page.read())
+    except OSError as e:
+        check("the trainee's own page is served", False, str(e))
+
     state = call("GET", "/api/state")[1]
     check("the robot lock, the passes and the lesson switch are exactly as before",
           {k: state.get(k) for k in KEEP} == before)

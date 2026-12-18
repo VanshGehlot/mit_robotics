@@ -104,7 +104,11 @@ def blank() -> dict:
 
 
 def load() -> dict:
-    """data/devices.json: assignments[trainee_id] = {camera, wio}; steps[trainee_id] = index."""
+    """data/devices.json: assignments[trainee_id] = {camera, wio};
+    steps[trainee_id] = {"lesson": the recording id they are on (None: the session's first),
+                         "at": {recording id: step index}}.
+    An older file kept one index per trainee; it is read as "at": {"*": index}, a
+    place for whichever lesson they open next."""
     try:
         raw = S.read_json(store_path(), None)
     except ValueError:
@@ -123,8 +127,17 @@ def load() -> dict:
     steps = raw.get("steps")
     if isinstance(steps, dict):
         for tid, v in steps.items():
-            if isinstance(tid, str) and isinstance(v, int) and not isinstance(v, bool):
-                out["steps"][tid] = v
+            if not isinstance(tid, str):
+                continue
+            if isinstance(v, int) and not isinstance(v, bool):
+                out["steps"][tid] = {"lesson": None, "at": {"*": v}}
+            elif isinstance(v, dict):
+                at = v.get("at") if isinstance(v.get("at"), dict) else {}
+                out["steps"][tid] = {
+                    "lesson": v.get("lesson") if isinstance(v.get("lesson"), str) else None,
+                    "at": {k: n for k, n in at.items()
+                           if isinstance(k, str) and isinstance(n, int) and not isinstance(n, bool)},
+                }
     return out
 
 
@@ -452,19 +465,14 @@ def lesson_title(rid: str, labels: dict) -> str:
     return (recordings.nice(skill) if isinstance(skill, str) else "") or "Lesson"
 
 
-def teach_gate(rid: str, active: str, labels: dict):
+def teach_gate(rid: str):
     """May this recording's clip and steps be shown to a trainee? (open, why, rehearsal)
 
-    The recording that is open in the demo follows the app's own rule (S.content_open).
-    Any other recording follows its own record: once his answers are complete and
-    signed, his answer to "teach people" decides. Before that the team may rehearse
-    with it, and the page says so."""
-    if rid == active:
-        state = S.load_state(labels)
-        is_open, reason = S.content_open(state, labels)
-        gate = S.gate_consent(labels)
-        rehearsal = bool(gate.get("simulated")) or not gate.get("confirmed")
-        return is_open, ("" if is_open else reason), rehearsal
+    Every recording follows its own record, the one open in the demo too: once his
+    answers are complete and signed, his answer to "teach people" decides. Before
+    that the team may rehearse with it, and the page says so. The demo's shared
+    state (its screen, step and live switches in state.json) is never read here,
+    so nothing done on the stage screen changes what a trainee sees."""
     try:
         rec = recordings.load_rec(rid)
         complete, _missing = recordings.consent_state(rec)
@@ -495,7 +503,7 @@ def lesson_of(rid_wanted: str) -> dict:
     if not isinstance(labels, dict):
         return {"rid": rid, "title": "Lesson", "open": False, "why": "This recording has no steps yet.",
                 "rehearsal": False, "steps": [], "clip_url": None, "poster_url": None, "version": ""}
-    is_open, why, rehearsal = teach_gate(rid, active, labels)
+    is_open, why, rehearsal = teach_gate(rid)
     steps = []
     if is_open:
         raw = [s for s in labels.get("steps", []) if isinstance(s, dict)]
@@ -524,10 +532,32 @@ def lesson_of(rid_wanted: str) -> dict:
     }
 
 
-def step_index(store: dict, trainee_id: str, total: int) -> int:
+def progress_of(store: dict, trainee_id: str) -> dict:
+    row = store["steps"].get(trainee_id)
+    if not isinstance(row, dict):
+        row = {"lesson": None, "at": {}}
+        store["steps"][trainee_id] = row
+    return row
+
+
+def trainee_rid(store: dict, session, trainee_id: str) -> str:
+    """The lesson this trainee is on: their own pick if it is still in the session, else its first."""
+    rids = accounts.session_lessons(session) if session else [""]
+    cur = (store["steps"].get(trainee_id) or {}).get("lesson")
+    return cur if cur in rids else rids[0]
+
+
+def set_step(store: dict, trainee_id: str, rid: str, idx: int) -> None:
+    at = progress_of(store, trainee_id)["at"]
+    at.pop("*", None)
+    at[rid] = idx
+
+
+def step_index(store: dict, trainee_id: str, total: int, rid: str) -> int:
     if total <= 0:
         return 0
-    raw = store["steps"].get(trainee_id, 0)
+    at = (store["steps"].get(trainee_id) or {}).get("at") or {}
+    raw = at.get(rid, at.get("*", 0))
     try:
         idx = int(raw)
     except (TypeError, ValueError):
@@ -889,10 +919,8 @@ def watch_list() -> list:
             cam_id = row.get("camera")
             if not cam_id or find_trainee(acc, tid) is None:
                 continue
-            session = session_of(acc, tid)
-            lesson = lesson_of((session or {}).get("recording_id") or "")
-            total = len(lesson["steps"])
-            idx = step_index(d, tid, total)
+            bits = trainee_bits(d, acc, tid, {})
+            lesson, total, idx = bits["lesson"], bits["total"], bits["idx"]
             fact = teacher_profile(lesson)[idx] if total else {"known": False}
             jobs.append({"trainee": tid, "camera": cam_id, "fact": fact,
                          "step_key": (lesson["rid"], idx)})
@@ -930,12 +958,19 @@ def tick(job: dict, out, tracking_on: bool) -> None:
 def trainee_bits(d: dict, acc: dict, tid: str, lessons: dict) -> dict:
     """Call with S.LOCK held."""
     session = session_of(acc, tid)
-    rid = (session or {}).get("recording_id") or ""
+    rids = accounts.session_lessons(session) if session else [""]
+    rid = trainee_rid(d, session, tid)
     if rid not in lessons:
         lessons[rid] = lesson_of(rid)
     lesson = lessons[rid]
     total = len(lesson["steps"])
-    return {"session": session, "lesson": lesson, "total": total, "idx": step_index(d, tid, total)}
+    return {"session": session, "lesson": lesson, "total": total, "rid": rid, "rids": rids,
+            "lesson_number": rids.index(rid) + 1, "idx": step_index(d, tid, total, rid)}
+
+
+def lesson_brief(lesson: dict) -> dict:
+    return {"rid": lesson["rid"], "title": lesson["title"], "open": lesson["open"],
+            "why": lesson["why"], "rehearsal": lesson["rehearsal"], "steps": len(lesson["steps"])}
 
 
 def overview() -> dict:
@@ -946,16 +981,21 @@ def overview() -> dict:
         sessions = []
         for s in acc["sessions"]:
             view = accounts.session_view(s)
-            lesson = lessons.setdefault(view["recording_id"], lesson_of(view["recording_id"]))
-            view["lesson"] = {"rid": lesson["rid"], "title": lesson["title"], "open": lesson["open"],
-                              "why": lesson["why"], "rehearsal": lesson["rehearsal"],
-                              "steps": len(lesson["steps"])}
+            for rid in view["recording_ids"]:
+                if rid not in lessons:
+                    lessons[rid] = lesson_of(rid)
+            view["lessons"] = [lesson_brief(lessons[r]) for r in view["recording_ids"]]
+            view["lesson"] = view["lessons"][0]  # the first lesson, as before
             for person in view["attendees"]:
                 asg = d["assignments"].get(person["id"]) or {}
-                total = len(lesson["steps"])
-                idx = step_index(d, person["id"], total)
+                bits = trainee_bits(d, acc, person["id"], lessons)
+                total, idx = bits["total"], bits["idx"]
                 person["camera"] = asg.get("camera")
                 person["wio"] = asg.get("wio")
+                person["lesson_rid"] = bits["rid"]
+                person["lesson_title"] = bits["lesson"]["title"]
+                person["lesson_number"] = bits["lesson_number"]
+                person["lesson_count"] = len(bits["rids"])
                 person["step"] = idx + 1 if total else 0
                 person["total"] = total
             sessions.append(view)
@@ -984,11 +1024,21 @@ def trainee_view(trainee_id: str) -> dict:
         if trainee is None:
             raise err(404, "No such trainee")
         d = load()
-        bits = trainee_bits(d, acc, trainee_id, {})
+        lessons = {}
+        bits = trainee_bits(d, acc, trainee_id, lessons)
         lesson, total, idx = bits["lesson"], bits["total"], bits["idx"]
         fact = teacher_profile(lesson)[idx] if total else {"known": False}
         row = d["assignments"].get(trainee_id) or {}
         session = bits["session"]
+        plan = []
+        for i, rid in enumerate(bits["rids"]):
+            if rid not in lessons:
+                lessons[rid] = lesson_of(rid)
+            one = lesson_brief(lessons[rid])
+            n = len(lessons[rid]["steps"])
+            one.update({"number": i + 1, "current": rid == bits["rid"],
+                        "at": step_index(d, trainee_id, n, rid) + 1 if n else 0})
+            plan.append(one)
     cur = lesson["steps"][idx] if total else {"start": 0.0, "end": 0.0, "description": "", "th": ""}
     cam_id, wio_id = row.get("camera"), row.get("wio")
     with _mem:
@@ -1004,7 +1054,9 @@ def trainee_view(trainee_id: str) -> dict:
         "trainee": {"id": trainee["id"], "name": trainee.get("name") or ""},
         "session": {"id": session.get("id"), "title": session.get("title") or ""} if session else None,
         "lesson": {"rid": lesson["rid"], "title": lesson["title"], "open": lesson["open"],
-                   "why": lesson["why"], "rehearsal": lesson["rehearsal"]},
+                   "why": lesson["why"], "rehearsal": lesson["rehearsal"],
+                   "number": bits["lesson_number"], "count": len(bits["rids"])},
+        "lessons": plan,
         "steps": [{"number": i + 1, "description": s["description"], "th": s["th"],
                    "start": s["start"], "end": s["end"]} for i, s in enumerate(lesson["steps"])],
         "camera": cam_view,
@@ -1183,7 +1235,8 @@ def act_step(handler, body: dict) -> dict:
         if find_trainee(acc, trainee_id) is None:
             raise err(404, "No such trainee")
         d = load()
-        total = trainee_bits(d, acc, trainee_id, {})["total"]
+        bits = trainee_bits(d, acc, trainee_id, {})
+        total = bits["total"]
         if body.get("step") is not None:
             n = number_or_none(body.get("step"))
             if n is None:
@@ -1193,11 +1246,11 @@ def act_step(handler, body: dict) -> dict:
             delta = number_or_none(body.get("delta"))
             if delta is None:
                 raise err(400, "Delta must be a number")
-            idx = step_index(d, trainee_id, total) + delta
+            idx = step_index(d, trainee_id, total, bits["rid"]) + delta
         else:
             raise err(400, "Say step or delta")
         idx = max(0, min(total - 1, idx)) if total else 0
-        d["steps"][trainee_id] = idx
+        set_step(d, trainee_id, bits["rid"], idx)
         save(d)
     with _mem:
         _requests.pop(trainee_id, None)  # the trainer has looked
@@ -1205,29 +1258,60 @@ def act_step(handler, body: dict) -> dict:
 
 
 def act_lesson(handler, body: dict) -> dict:
-    """The trainer picks which recording a session practises."""
+    """The trainer sets which recordings a session practises, in order.
+    Send "recording_ids" (a list), or "recording_id" for a list of one. "" is the
+    lesson open in the demo. Each trainee keeps their place in every lesson."""
     sid = body.get("session_id")
-    rid = body.get("recording_id")
     if not isinstance(sid, str) or not sid:
         raise err(400, "Say which session")
-    if not isinstance(rid, str):
+    rids = body.get("recording_ids")
+    if rids is None:
+        rids = [body.get("recording_id")]
+    if not isinstance(rids, list) or not rids or not all(isinstance(r, str) for r in rids):
         raise err(400, "Say which lesson")
+    seen = []
+    for r in (accounts.pin(r) for r in rids):
+        if r not in seen:
+            seen.append(r)
     with S.LOCK:
-        if rid:
-            recordings.check_id(rid)
+        for r in seen:
+            if r:
+                recordings.check_id(r)
         acc = accounts.load()
         session = next((s for s in acc["sessions"] if s.get("id") == sid), None)
         if session is None:
             raise err(404, "No such session")
-        if (session.get("recording_id") or "") != rid:
-            session["recording_id"] = rid
+        if accounts.session_lessons(session) != seen:
+            session["recording_ids"] = seen
+            session["recording_id"] = seen[0]
             accounts.save(acc)
-            d = load()
-            for p in session.get("attendees") or []:  # a new lesson starts at its first step
-                if isinstance(p, dict) and p.get("id") in d["steps"]:
-                    d["steps"][p["id"]] = 0
-            save(d)
     return overview()
+
+
+def act_trainee_lesson(handler, body: dict) -> dict:
+    """Move one trainee to another lesson of their session: "recording_id", or "delta" of 1 or -1."""
+    trainee_id = body.get("trainee_id")
+    if not isinstance(trainee_id, str) or not trainee_id:
+        raise err(400, "Say which trainee")
+    with S.LOCK:
+        acc = accounts.load()
+        if find_trainee(acc, trainee_id) is None:
+            raise err(404, "No such trainee")
+        d = load()
+        bits = trainee_bits(d, acc, trainee_id, {})
+        rids = bits["rids"]
+        if "recording_id" in body:
+            rid = body.get("recording_id")
+            if rid not in rids:
+                raise err(400, "That lesson is not in this session")
+        else:
+            delta = body.get("delta")
+            if delta not in (-1, 1):
+                raise err(400, "Send recording_id or delta of 1 or -1")
+            rid = rids[max(0, min(len(rids) - 1, rids.index(bits["rid"]) + delta))]
+        progress_of(d, trainee_id)["lesson"] = rid
+        save(d)
+    return trainee_view(trainee_id)
 
 
 def act_nudge(handler, body: dict) -> dict:
@@ -1291,6 +1375,7 @@ POST = {
     "/api/devices/unassign": act_unassign,
     "/api/devices/step": act_step,
     "/api/devices/lesson": act_lesson,
+    "/api/devices/trainee/lesson": act_trainee_lesson,
     "/api/devices/nudge": act_nudge,
     "/api/devices/ack": act_ack,
 }

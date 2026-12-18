@@ -84,7 +84,9 @@
       const n = (s.attendees || []).length;
       const meta = [
         s.trainer_name ? `Trainer ${s.trainer_name}` : "",
-        s.recording_title || "The lesson that is open now",
+        (s.lessons || []).length > 1
+          ? `${s.lessons.length} lessons: ${s.lessons.map((l) => l.title || "The lesson open now").join(", ")}`
+          : (s.recording_title || "The lesson that is open now"),
         n === 1 ? "1 trainee" : `${n} trainees`,
       ].filter(Boolean).join(" · ");
       const actions = el("div", { class: "row" });
@@ -142,9 +144,9 @@
     button.disabled = true;
     try {
       await api("POST", "/api/sessions/attend", { session_id: session.id, trainee_id: state.account.id });
-      if (session.recording_id) await api("POST", `/api/rec/${encodeURIComponent(session.recording_id)}/activate`, {});
-      await api("POST", "/api/screen", { screen: 3 });
-      location.href = "/lesson";
+      // The trainee's own page: their own place in their own lessons. It does not
+      // switch the demo's recording or screen, so nobody else's page moves.
+      location.href = `/trainee/${encodeURIComponent(state.account.id)}`;
     } catch (e) {
       button.disabled = false;
       $("attend-err").textContent = e.message;

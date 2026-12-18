@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MueKru: my lesson</title>
+<link rel="stylesheet" href="/static/fonts.css">
+<link rel="stylesheet" href="/static/trainee.css">
+</head>
+<body>
+  <header class="bar">
+    <span class="brand"><b>MueKru</b> <span lang="th">มือครู</span></span>
+    <div class="bar-right">
+      <span class="chip warn" id="conn" hidden>The app is not answering</span>
+      <span class="chip" id="who"></span>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <p class="empty" id="empty" hidden></p>
+
+    <section class="lesson" id="lesson" hidden>
+      <div class="video-card">
+        <video id="clip" muted playsinline preload="auto"></video>
+      </div>
+
+      <div class="step-card">
+        <p class="eyebrow"><span id="lesson-title"></span><span id="rehearsal" class="tag" hidden>Rehearsal</span></p>
+        <p class="step-no" id="step-no"></p>
+        <div class="alert" id="alert" hidden></div>
+        <p class="locked" id="locked" hidden></p>
+        <h1 class="desc" id="desc"></h1>
+        <p class="desc-th" id="desc-th" lang="th"></p>
+        <p class="hint">Your trainer moves you to the next step.</p>
+      </div>
+    </section>
+  </main>
+<script src="/static/trainee.js"></script>
+</body>
+</html>
