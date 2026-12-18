@@ -5,7 +5,7 @@
 //   GET http://<SERVER_HOST>:<SERVER_PORT>/api/device/wio/poll?id=wio-1&fw=2&rssi=..&uptime=..
 // every ~700 ms. The answer carries the step of the trainee this Wio is
 // assigned to (assigned from the trainer's /devices page), and the screen shows
-// the lesson title, Step n / total, the trainee and the step description.
+// the lesson title, Step n / total and the step description.
 //
 // New in firmware 2:
 //   * Messages. When the hand check or the trainer has something to say, the
@@ -481,6 +481,20 @@ void drawScreen(const ScreenState& s) {
   // Keep the trainee view focused on the current instruction. Connection
   // details are available on the separate Wi-Fi screen (KEY B).
   tft.setTextDatum(TL_DATUM);
+  // Header: lesson title on the left, "Step n/total" on the right.
+  tft.setTextSize(2);
+  String stepLabel = s.total > 0 ? String("Step ") + s.step + "/" + s.total : String("");
+  int stepW = stepLabel.length() ? tft.textWidth(stepLabel) : 0;
+  if (stepW) {
+    tft.setTextColor(TFT_CYAN, TFT_BLACK);
+    tft.setTextDatum(TR_DATUM);
+    tft.drawString(stepLabel, 308, 12);
+    tft.setTextDatum(TL_DATUM);
+  }
+  tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+  tft.drawString(fitText(s.action, 296 - stepW - (stepW ? 12 : 0)), 12, 12);
+  tft.drawFastHLine(12, 38, 296, TFT_DARKGREY);
+
   tft.setTextSize(3);
   tft.setTextColor(TFT_WHITE, TFT_BLACK);
   drawWrapped(s.description, 12, 54, 296, 38, 4);
