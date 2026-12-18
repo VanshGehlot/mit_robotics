@@ -34,7 +34,52 @@ def fake_hand(cx: float, cy: float, side: str) -> dict:
     return {"side": side, "score": 0.9, "points": pts}
 
 
+def run_replay() -> int:
+    """MUEKRU_LIVE_FAKE=replay: replay a teacher's hands.json path (for testing the
+    auto-advance without hardware). MUEKRU_FAKE_HANDS is the file, MUEKRU_FAKE_T0 /
+    MUEKRU_FAKE_T1 pick a time range, MUEKRU_FAKE_STRIDE skips frames."""
+    path = os.environ.get("MUEKRU_FAKE_HANDS", "")
+    try:
+        t0 = float(os.environ.get("MUEKRU_FAKE_T0") or 0)
+        t1 = float(os.environ.get("MUEKRU_FAKE_T1") or 1e9)
+        stride = max(1, int(os.environ.get("MUEKRU_FAKE_STRIDE") or 1))
+        data = json.load(open(path, encoding="utf-8"))
+        frames = [f for f in data.get("frames") or []
+                  if isinstance(f, dict) and f.get("hands") and t0 <= float(f.get("t") or 0) < t1]
+    except Exception:
+        frames = []
+        stride = 1
+    # Same longest continuous run as the step template in devices.py, then skip frames if asked.
+    best, cur = [], []
+    for f in frames:
+        if cur and float(f.get("t") or 0) - float(cur[-1].get("t") or 0) > 0.6:
+            if len(cur) > len(best):
+                best = cur
+            cur = []
+        cur.append(f)
+    if len(cur) > len(best):
+        best = cur
+    frames = best[::stride]
+    say({"ready": True, "fake": "replay"})
+    i = 0
+    for line in sys.stdin:
+        if not line.strip():
+            continue
+        hands = []
+        if frames:
+            f = frames[i % len(frames)]
+            i += 1
+            for h in f.get("hands") or []:
+                if isinstance(h, dict) and h.get("points"):
+                    hands.append({"side": h.get("side") or "", "score": h.get("score") or 0.9,
+                                  "points": h["points"]})
+        say({"hands": hands})
+    return 0
+
+
 def run_fake(kind: str) -> int:
+    if kind == "replay":
+        return run_replay()
     say({"ready": True, "fake": kind})
     t0 = time.time()
     for line in sys.stdin:

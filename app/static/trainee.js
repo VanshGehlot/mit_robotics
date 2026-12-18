@@ -128,20 +128,39 @@
   });
   video.addEventListener("ended", seekAndPlay);
 
-  async function poll() {
-    for (;;) {
+  let refreshing = false;
+  let refreshAgain = false;
+
+  async function refresh() {
+    if (refreshing) { refreshAgain = true; return; }
+    refreshing = true;
+    do {
+      refreshAgain = false;
       try {
         const d = await get(`/api/devices/trainee?id=${encodeURIComponent(tid)}`);
         $("conn").hidden = true;
         render(d);
       } catch (e) {
-        if (/No such trainee/.test(e.message)) { empty("This trainee account is gone."); return; }
+        if (/No such trainee/.test(e.message)) { empty("This trainee account is gone."); refreshing = false; return; }
         $("conn").hidden = false;
       }
+    } while (refreshAgain);
+    refreshing = false;
+  }
+
+  async function poll() {
+    for (;;) {
+      await refresh();
       await new Promise((r) => setTimeout(r, POLL_MS));
     }
   }
 
+  function watchChanges() {
+    if (!window.EventSource) return;
+    const es = new EventSource("/api/devices/events");
+    es.onmessage = () => refresh();
+  }
+
   if (!tid) empty("This page needs a trainee: /trainee/<id>.");
-  else poll();
+  else { watchChanges(); poll(); }
 })();

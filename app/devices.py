@@ -16,10 +16,14 @@ What this module adds on top of the first version from the device team:
     teacher's hands in the same step: how many hands, how much they move. When
     something is off for a few seconds the Wio beeps and says so in a short line.
   * Trainer messages. One click sends a short line to the trainee's Wio.
+  * Auto-advance (MUEKRU_AUTO_ADVANCE=1, on by default). When the trainee's live hand
+    path covers most of the teacher's hand path for the step (hands.json), the step
+    moves on by itself; the Wio beeps on the step change and the page beeps too.
 
 Rules kept from the rest of the app:
 
-  * Nothing here ticks a step, records a pass or opens the robot side. A trainer does.
+  * Only the trainer's Step buttons or the hand-path auto-advance move a trainee's
+    step; nothing here records a pass or opens the robot side.
   * The teacher's hand points never leave this process. Only counts and a pace number
     are worked out from them, and only words about those go to a page.
   * The trainee's camera is live only. No frame and no hand point is written to disk.
@@ -29,6 +33,7 @@ Rules kept from the rest of the app:
 from __future__ import annotations
 
 import base64
+import bisect
 import collections
 import json
 import math
@@ -59,6 +64,24 @@ RELAY_IDLE = 12.0     # a camera reader stops this long after the last viewer
 NUDGE_SECONDS = 8.0
 EVENTS_KEPT = 30
 
+# Auto-advance: the trainee's live hand path is matched against the teacher's hand path
+# for the current step (hands.json). When most of the teacher's path is covered, the step
+# moves on by itself and the Wio beeps (it beeps on every step change).
+AUTO_ADVANCE = os.environ.get("MUEKRU_AUTO_ADVANCE", "1").strip().lower() not in ("0", "false", "off", "no")
+def _env_float(name: str, default: float) -> float:
+    try:
+        v = float(os.environ.get(name) or default)
+        return v if math.isfinite(v) else default
+    except ValueError:
+        return default
+MOTION_COVERAGE = _env_float("MUEKRU_MOTION_COVERAGE", 0.85)  # share of the step path matched
+MOTION_EPS = _env_float("MUEKRU_MOTION_EPS", 0.09)            # mean landmark distance, in hand lengths
+MOTION_MIN_MOVE = _env_float("MUEKRU_MOTION_MIN_MOVE", 0.15)  # teacher hand shape must change this much (hand lengths)
+MOTION_HOLD = _env_float("MUEKRU_MOTION_HOLD", 0.35)          # seconds at/above the threshold
+MOTION_COOLDOWN = _env_float("MUEKRU_MOTION_COOLDOWN", 1.5)   # seconds after an advance
+MOTION_STEP_HZ = 10.0
+MOTION_N = 24
+
 NUDGES = {
     "good": ("Good work. Keep going.", 3),
     "slow": ("Slow down a little.", 1),
@@ -83,9 +106,11 @@ _relays = {}          # camera id -> Relay
 _live = {}            # trainee id -> Live
 _requests = {}        # trainee id -> {"kind", "at"}  (the Wio's buttons)
 _profiles = {}        # (rid, version) -> [per step facts about the teacher's hands]
+_templates = {}       # (rid, version, idx) -> teacher hand path or None
 _mem = threading.RLock()   # guards the dicts above; never held while calling into the app
 _wake = threading.Condition()   # wakes Wios waiting in a long poll when their screen changes
 _wake_seq = 0
+_closing = threading.Event()    # set on shutdown so open SSE streams end
 
 
 def notify_change() -> None:
@@ -426,6 +451,37 @@ def send_stream(handler, query: dict) -> None:
         return
 
 
+def send_events(handler, query: dict) -> None:
+    """GET /api/devices/events: Server-Sent Events for the web pages. Sends one
+    'change' message whenever a step, lesson, assignment or alert changes, so the
+    pages redraw at once instead of waiting for their next poll."""
+    handler.send_response(200)
+    handler.send_header("Content-Type", "text/event-stream; charset=utf-8")
+    handler.send_header("Cache-Control", "no-store")
+    handler.send_header("Connection", "close")
+    handler.end_headers()
+    handler.close_connection = True
+    if handler.command == "HEAD":
+        return
+    try:
+        handler.wfile.write(b"retry: 1000\n\n")
+        handler.wfile.flush()
+        while not _closing.is_set():
+            with _wake:
+                seq = _wake_seq
+                _wake.wait(10.0)
+                changed = _wake_seq != seq
+            if _closing.is_set():
+                break
+            if changed:
+                handler.wfile.write(b"data: change\n\n")
+            else:
+                handler.wfile.write(b": keepalive\n\n")
+            handler.wfile.flush()
+    except (BrokenPipeError, ConnectionResetError, OSError):
+        return
+
+
 def send_snapshot(handler, query: dict) -> None:
     """GET /api/devices/snapshot?id=<camera>: the newest picture, once."""
     cam_id = clean_id(first(query, "id"))
@@ -687,6 +743,301 @@ def teacher_words(fact: dict) -> str:
     return f"The teacher uses {hands}, {pace_word(fact['pace'])}."
 
 
+# ---------------------------------------------------------------- the hand path, for auto-advance
+
+
+def _pose_vector(points):
+    """The 21 hand landmarks in a common frame: wrist at (0,0), rotated so the wrist to
+    middle-finger base points up, measured in hand lengths. Comparable across cameras."""
+    try:
+        pts = [(float(p[0]), float(p[1])) for p in points]
+    except (TypeError, ValueError, IndexError):
+        return None
+    if len(pts) < 21:
+        return None
+    wx, wy = pts[0]
+    mx, my = pts[9]
+    s = math.hypot(mx - wx, my - wy)
+    if not math.isfinite(s) or s < 1e-6:
+        return None
+    vx, vy = (mx - wx) / s, (my - wy) / s
+    cos, sin = vy, vx  # maps the wrist -> middle-finger-base direction to (0, 1)
+    out = []
+    for x, y in pts:
+        dx, dy = (x - wx) / s, (y - wy) / s
+        out.append((dx * cos - dy * sin, dx * sin + dy * cos))
+    return out
+
+
+def _best_pose(hands):
+    """Pose of the largest hand in a frame (raw JSON hands), or None."""
+    best, best_size = None, 0.0
+    for h in hands or []:
+        if not isinstance(h, dict):
+            continue
+        pts = h.get("points")
+        if not isinstance(pts, list) or len(pts) < 21:
+            continue
+        box = hand_box(pts)
+        if box and box[2] > best_size:
+            p = _pose_vector(pts)
+            if p is not None:
+                best, best_size = p, box[2]
+    return best
+
+
+def _pose_dist(a, b) -> float:
+    """Mean landmark distance between two poses, in hand lengths."""
+    n = min(len(a), len(b))
+    if not n:
+        return 0.0
+    return math.sqrt(sum((ax - bx) ** 2 + (ay - by) ** 2 for (ax, ay), (bx, by) in zip(a, b)) / n)
+
+
+def _mid_pose(a, b):
+    return [((x1 + x2) / 2, (y1 + y2) / 2) for (x1, y1), (x2, y2) in zip(a, b)]
+
+
+def _despike_poses(poses, thr: float = 0.28) -> list:
+    """Replace a single-frame tracking spike with the pose between its neighbours."""
+    p = [list(x) for x in poses]
+    n = len(p)
+    if n < 3:
+        return p
+    for _ in range(2):
+        q = [list(x) for x in p]
+        for i in range(1, n - 1):
+            mid = _mid_pose(p[i - 1], p[i + 1])
+            if _pose_dist(p[i], mid) > thr:
+                q[i] = mid
+        if _pose_dist(q[0], q[1]) > thr:
+            q[0] = list(q[1])
+        if _pose_dist(q[-1], q[-2]) > thr:
+            q[-1] = list(q[-2])
+        p = q
+    return p
+
+
+def _center_poses(poses) -> list:
+    """Subtract the mean pose of the sequence. This drops the static difference between
+    the teacher's camera view and the trainee's; only how the hand moves is left."""
+    n = len(poses)
+    if not n or not poses[0]:
+        return []
+    k = len(poses[0])
+    mean = [(sum(p[i][0] for p in poses) / n, sum(p[i][1] for p in poses) / n) for i in range(k)]
+    return [[(x - mx, y - my) for (x, y), (mx, my) in zip(p, mean)] for p in poses]
+
+
+def _trim_pose_rows(rows, idle: float = 0.08) -> list:
+    """Drop leading (t, pose) rows while the hand is not changing (before the work starts)."""
+    if len(rows) < 2:
+        return []
+    first = rows[0][1]
+    for i, (_t, p) in enumerate(rows):
+        if _pose_dist(p, first) > idle:
+            return rows[max(0, i - 1):]
+    return []
+
+
+def _resample_poses(rows, n: int = MOTION_N) -> list:
+    """rows: [(t, pose)], resampled evenly in time to n poses."""
+    if len(rows) == 1:
+        return [rows[0][1]] * n
+    t0, t1 = rows[0][0], rows[-1][0]
+    times = [r[0] for r in rows]
+    out = []
+    for k in range(n):
+        t = t0 + (t1 - t0) * k / (n - 1)
+        i = bisect.bisect_left(times, t)
+        if i <= 0:
+            out.append(rows[0][1])
+        elif i >= len(rows):
+            out.append(rows[-1][1])
+        else:
+            a, b = rows[i - 1], rows[i]
+            w = 0.0 if b[0] == a[0] else (t - a[0]) / (b[0] - a[0])
+            pa, pb = a[1], b[1]
+            out.append([(ax + w * (bx - ax), ay + w * (by - ay)) for (ax, ay), (bx, by) in zip(pa, pb)])
+    return out
+
+
+def _build_template(lesson: dict, idx: int):
+    """The teacher's hand-shape path for one step, from hands.json, or None."""
+    step = lesson["steps"][idx]
+    start, end = _seconds(step.get("start")), _seconds(step.get("end"))
+    if end - start < 0.5:
+        return None
+    try:
+        raw = S.read_json(recordings.data_path(lesson["rid"], "hands.json"), None)
+    except (ValueError, S.ApiError):
+        raw = None
+    frames = raw.get("frames") if isinstance(raw, dict) else None
+    if not isinstance(frames, list):
+        return None
+    rows = []
+    for fr in frames:
+        if not isinstance(fr, dict):
+            continue
+        t = _seconds(fr.get("t"))
+        if t < start or t >= end:
+            continue
+        p = _best_pose(fr.get("hands"))
+        if p is not None:
+            rows.append((t, p))
+    rows.sort(key=lambda r: r[0])
+    if len(rows) < 6:
+        return None
+    # Longest run of frames without a gap bigger than 0.6 s.
+    best, cur = [], []
+    for row in rows:
+        if cur and row[0] - cur[-1][0] > 0.6:
+            if len(cur) > len(best):
+                best = cur
+            cur = []
+        cur.append(row)
+    if len(cur) > len(best):
+        best = cur
+    if len(best) < 6 or best[-1][0] - best[0][0] < 0.5:
+        return None
+    moved = _trim_pose_rows(best)
+    if len(moved) < 4:
+        return None
+    raw_pts = _despike_poses(_resample_poses(moved))
+    reach = max(_pose_dist(p, raw_pts[0]) for p in raw_pts)
+    if reach < MOTION_MIN_MOVE:
+        return None
+    pts = _center_poses(raw_pts)
+    return {"points": pts, "mirror": [[(-x, y) for x, y in p] for p in pts], "reach": round(reach, 2)}
+
+
+def motion_template(lesson: dict, idx: int):
+    """The teacher's hand path for one step (None when hands.json has no usable path)."""
+    if idx < 0 or idx >= len(lesson["steps"]):
+        return None
+    key = (lesson["rid"], lesson.get("version", ""), idx)
+    with _mem:
+        if key in _templates:
+            return _templates[key]
+    out = _build_template(lesson, idx)
+    with _mem:
+        if len(_templates) > 40:
+            _templates.clear()
+        _templates[key] = out
+    return out
+
+
+def _motion_coverage(template_pts, live_pts) -> float:
+    """How much of the template's path the live path covers: open-start DTW over the
+    template prefixes, keeping the longest prefix whose mean pose distance is within
+    MOTION_EPS (hand lengths). Returns 0..1."""
+    m, k = len(template_pts), len(live_pts)
+    if m < 2 or k < 2:
+        return 0.0
+    prev = [0.0] * k
+    best = 0.0
+    for i in range(m):
+        cur = [0.0] * k
+        ti = template_pts[i]
+        for j in range(k):
+            cost = _pose_dist(ti, live_pts[j])
+            if i == 0:
+                cur[j] = cost
+            else:
+                base = prev[j]
+                if j > 0 and cur[j - 1] < base:
+                    base = cur[j - 1]
+                if j > 0 and prev[j - 1] < base:
+                    base = prev[j - 1]
+                cur[j] = cost + base
+        if min(cur) / (i + 1) <= MOTION_EPS:
+            best = (i + 1) / m
+        prev = cur
+    return best
+
+
+def motion_check(job: dict, live: "Live", now: float, pose, advance: bool = True) -> float:
+    """Feed one camera frame's hand pose into the trainee's live path and, when enough of
+    the current step's teacher path is covered, move to the next step. Returns coverage."""
+    with _mem:
+        key = job["step_key"]
+        if live.motion_key != key:
+            live.motion_key = key
+            live.motion.clear()
+            live.motion_cov = 0.0
+            live.motion_since = 0.0
+            live.motion_has = False
+        if now < live.motion_cooldown_until:
+            live.motion_cov = 0.0
+            live.motion_since = 0.0
+            return 0.0
+        if pose is not None:
+            if live.motion and now - live.motion[-1][0] > 0.45:
+                live.motion.clear()
+            live.motion.append((now, pose))
+        elif live.motion and now - live.motion[-1][0] > 0.45:
+            live.motion.clear()
+        if now - live.motion_checked < 0.1:
+            return live.motion_cov
+        live.motion_checked = now
+        rows = list(live.motion)
+        idx, total = job.get("idx", 0), job.get("total", 0)
+    if len(rows) < 6 or total <= 0:
+        with _mem:
+            live.motion_cov = 0.0
+            live.motion_since = 0.0
+        return 0.0
+    moved = _trim_pose_rows(rows)
+    live_pts = _center_poses(_despike_poses(_resample_poses(moved))) if len(moved) >= 4 else []
+    template = motion_template(job["lesson"], idx)
+    with _mem:
+        live.motion_has = template is not None
+    if template is None or len(live_pts) < 2:
+        cov = 0.0
+    else:
+        cov = max(_motion_coverage(template["points"], live_pts),
+                  _motion_coverage(template["mirror"], live_pts))
+    with _mem:
+        live.motion_cov = round(cov, 3)
+        if cov >= MOTION_COVERAGE and idx < total - 1:
+            if not live.motion_since:
+                live.motion_since = now
+            ready = now - live.motion_since >= MOTION_HOLD
+        else:
+            live.motion_since = 0.0
+            ready = False
+    if ready and advance and AUTO_ADVANCE:
+        _advance_from_motion(job, live, now)
+    return cov
+
+
+def _advance_from_motion(job: dict, live: "Live", now: float) -> bool:
+    """Move the trainee one step on, the same way the trainer's Next button does."""
+    trainee_id = job["trainee"]
+    rid, idx = job["rid"], job["idx"]
+    with S.LOCK:
+        acc = accounts.load()
+        if find_trainee(acc, trainee_id) is None:
+            return False
+        d = load()
+        bits = trainee_bits(d, acc, trainee_id, {})
+        total = bits["total"]
+        if bits["rid"] != rid or idx >= total - 1:
+            return False
+        if step_index(d, trainee_id, total, rid) != idx:
+            return False
+        set_step(d, trainee_id, rid, idx + 1)
+        save(d)
+    with _mem:
+        live.motion_cov = 0.0
+        live.motion_since = 0.0
+        live.motion_cooldown_until = now + MOTION_COOLDOWN
+        text = f"Hand movement matched Step {idx + 1}. Moved to Step {idx + 2}."
+        live.events.appendleft({"at": S.now_iso(), "text": text, "source": "motion", "level": 1})
+    notify_change()
+    return True
+
+
 # ---------------------------------------------------------------- the live hand check
 
 
@@ -707,6 +1058,13 @@ class Live:
         self.events = collections.deque(maxlen=EVENTS_KEPT)
         self.pace = 0.0
         self.seen = 0.0
+        self.motion = collections.deque(maxlen=600)  # (t, cx, cy, size) of the trainee's hand
+        self.motion_key = None
+        self.motion_cov = 0.0
+        self.motion_has = False
+        self.motion_since = 0.0
+        self.motion_checked = 0.0
+        self.motion_cooldown_until = 0.0
 
     def say(self, text: str, level: int, code: str, source: str, seconds: float) -> None:
         self.alert_n += 1
@@ -933,7 +1291,8 @@ def watch_list() -> list:
             bits = trainee_bits(d, acc, tid, {})
             lesson, total, idx = bits["lesson"], bits["total"], bits["idx"]
             fact = teacher_profile(lesson)[idx] if total else {"known": False}
-            jobs.append({"trainee": tid, "camera": cam_id, "fact": fact,
+            jobs.append({"trainee": tid, "camera": cam_id, "fact": fact, "lesson": lesson,
+                         "rid": bits["rid"], "idx": idx, "total": total,
                          "step_key": (lesson["rid"], idx)})
     with _mem:
         for job in jobs:
@@ -943,9 +1302,10 @@ def watch_list() -> list:
 
 def tick(job: dict, out, tracking_on: bool) -> None:
     live = live_for(job["trainee"])
+    now = time.time()
+    pose = _best_pose(out.get("hands")) if out is not None else None
     with _mem:
         if out is not None:
-            now = time.time()
             boxes, shown = {}, []
             for h in out.get("hands") or []:
                 box = hand_box(h.get("points"))
@@ -954,13 +1314,14 @@ def tick(job: dict, out, tracking_on: bool) -> None:
                     if side in boxes:
                         side = side + "2"
                     boxes[side] = box
-                    shown.append({"side": h.get("side"), "points": h.get("points")})
+                    shown.append({"side": h.get("side"), "score": h.get("score"), "points": h.get("points")})
             live.obs.append((now, boxes))
             live.hands = shown
             live.frame_at = now
         elif time.time() - live.frame_at > 1.5:
             live.hands = []
         judge(live, job["fact"], job["step_key"], tracking_on, job["camera_online"])
+    motion_check(job, live, now, pose)
 
 
 # ---------------------------------------------------------------- views
@@ -1088,21 +1449,46 @@ def trainee_view(trainee_id: str) -> dict:
     }
 
 
+def _motion_trail(live: "Live", seconds: float = 3.0, max_pts: int = 60) -> list:
+    """Recent palm-centre positions (normalised frame coords) for the page's trail drawing."""
+    now = time.time()
+    pts = []
+    for t, boxes in live.obs:
+        if now - t > seconds or not boxes:
+            continue
+        best = None
+        for box in boxes.values():
+            if box and (best is None or box[2] > best[2]):
+                best = box
+        if best:
+            pts.append([round(best[0], 3), round(best[1], 3)])
+    if len(pts) > max_pts:
+        pts = pts[-max_pts:]
+    return pts
+
+
 def live_view(trainee_id: str) -> dict:
     with _mem:
         live = _live.get(trainee_id)
         if live is None:
             return {"status": {"code": "wait", "text": "Waiting for the camera", "level": 0}, "hands": [],
-                    "alert": None, "events": [], "seen": 0.0, "pace": "", "age": None}
+                    "alert": None, "events": [], "seen": 0.0, "pace": "", "age": None,
+                    "motion": {"coverage": 0.0, "threshold": MOTION_COVERAGE, "auto": AUTO_ADVANCE,
+                               "template": False, "trail": [], "hold": MOTION_HOLD}}
         a = live.current_alert()
+        hands = [dict(h) for h in live.hands] if time.time() - live.frame_at < 1.5 else []
+        trail = _motion_trail(live)
         return {
             "status": dict(live.status),
-            "hands": [dict(h) for h in live.hands] if time.time() - live.frame_at < 1.5 else [],
+            "hands": hands,
             "alert": {"id": a["id"], "text": a["text"], "level": a["level"], "source": a["source"]} if a else None,
             "events": list(live.events)[:8],
             "seen": round(live.seen, 2),
             "pace": pace_word(live.pace) if live.seen > 0.3 else "",
             "age": round(time.time() - live.frame_at, 1) if live.frame_at else None,
+            "motion": {"coverage": round(live.motion_cov, 2), "threshold": MOTION_COVERAGE,
+                       "auto": AUTO_ADVANCE, "template": live.motion_has,
+                       "trail": trail, "hold": MOTION_HOLD},
         }
 
 
@@ -1130,8 +1516,10 @@ def act_heartbeat(handler, body: dict) -> dict:
     return {"ok": True}
 
 
-def _wio_out(device_id: str, fw: int, button=None) -> dict:
-    """The Wio's screen state right now; also records a button press. Never waits."""
+def _wio_out(device_id: str, fw: int, button=None, nav=None) -> dict:
+    """The Wio's screen state right now; also records a button press and a left/right
+    step move from the Wio itself. Never waits."""
+    moved = False
     with S.LOCK:
         d = load()
         trainee_id = next((tid for tid, row in d["assignments"].items()
@@ -1143,8 +1531,15 @@ def _wio_out(device_id: str, fw: int, button=None) -> dict:
         if trainee is None:
             return {"assigned": False}
         bits = trainee_bits(d, acc, trainee_id, {})
+        lesson, total, idx, rid = bits["lesson"], bits["total"], bits["idx"], bits["rid"]
+        if nav in (-1, 1) and total > 0:
+            nidx = max(0, min(total - 1, idx + nav))
+            if nidx != idx:
+                set_step(d, trainee_id, rid, nidx)
+                save(d)
+                idx = nidx
+                moved = True
         has_camera = bool((d["assignments"].get(trainee_id) or {}).get("camera"))
-    lesson, total, idx = bits["lesson"], bits["total"], bits["idx"]
     live = live_for(trainee_id)
     pressed = False
     with _mem:
@@ -1154,8 +1549,8 @@ def _wio_out(device_id: str, fw: int, button=None) -> dict:
             text = "Trainee asks for help" if button == "help" else "Trainee says: done, please check"
             live.events.appendleft({"at": S.now_iso(), "text": text, "source": "wio", "level": 1})
         a = live.current_alert()
-    if pressed:
-        notify_change()   # the trainer's page shows the request at once
+    if pressed or moved:
+        notify_change()   # the trainer's page and the trainee's screen see it at once
     if has_camera:
         TRACKER.ensure()
     description = ascii_line(lesson["steps"][idx]["description"]) if total else ""
@@ -1191,9 +1586,11 @@ def act_wio_poll(handler, query: dict) -> dict:
     uptime = number_or_none(first(query, "uptime"))
     register(device_id, "wio", handler, name=name, rssi=rssi, uptime=uptime, fw=fw)
     button = first(query, "btn")
+    nav_raw = number_or_none(first(query, "nav"))
+    nav = int(nav_raw) if nav_raw in (-1, 1) else None
     wait_s = number_or_none(first(query, "wait")) or 0.0
-    wait_s = max(0.0, min(20.0, wait_s)) if fw >= 3 and not button else 0.0
-    out = _wio_out(device_id, fw, button)
+    wait_s = max(0.0, min(20.0, wait_s)) if fw >= 3 and not button and nav is None else 0.0
+    out = _wio_out(device_id, fw, button, nav)
     if wait_s <= 0:
         return out
 
@@ -1424,6 +1821,7 @@ GET = {
 RAW_GET = {
     "/api/devices/stream": send_stream,
     "/api/devices/snapshot": send_snapshot,
+    "/api/devices/events": send_events,
 }
 POST = {
     "/api/devices/heartbeat": act_heartbeat,
@@ -1468,4 +1866,6 @@ def route(handler, method: str, path: str):
 
 
 def shutdown() -> None:
+    _closing.set()
+    notify_change()
     TRACKER.kill()
