@@ -520,16 +520,17 @@
     const sig = JSON.stringify(evs);
     if (list.dataset.sig !== sig) {
       list.dataset.sig = sig;
-      const motionEv = evs.find((ev) => ev.source === "motion");
+      const motionEv = evs.find((ev) => ev.source === "motion" || ev.source === "vqa");
       if (motionEv) {
-        if (detail.motionBeepAt === undefined) detail.motionBeepAt = motionEv.at;  // no beep for old news
-        else if (motionEv.at !== detail.motionBeepAt) { detail.motionBeepAt = motionEv.at; beep(); }
+        const key = `${motionEv.source}:${motionEv.at}`;
+        if (detail.motionBeepAt === undefined) detail.motionBeepAt = key;  // no beep for old news
+        else if (key !== detail.motionBeepAt) { detail.motionBeepAt = key; beep(); }
       }
       list.textContent = "";
       if (!evs.length) list.append(el("li", { class: "empty", text: "Nothing sent yet." }));
       for (const ev of evs) {
         const who = ev.source === "trainer" ? "you" : ev.source === "wio" ? "trainee"
-          : ev.source === "motion" ? "auto step" : "hand check";
+          : ev.source === "motion" ? "auto step" : ev.source === "vqa" ? "VQA step" : "hand check";
         list.append(el("li", {}, el("time", { text: (ev.at || "").slice(11, 19) }),
           el("span", {}, ev.text, " ", el("span", { class: "src", text: `(${who})` }))));
       }
@@ -573,6 +574,44 @@
     $("motion-note").textContent = note;
     $("motion-fill").style.width = `${covPct}%`;
     $("motion-mark").style.left = `calc(${thrPct}% - 1px)`;
+    renderVqaLine(live, step);
+  }
+
+  // Claude VQA result: pressing A ("done") on the Wio checks the current picture.
+  function renderVqaLine(live, step) {
+    const line = $("vqa-line");
+    if (!line) return;
+    const vq = (live && live.vqa) || {};
+    const st = vq.status || {};
+    const res = vq.result || null;
+    let text = "", state = "";
+    if (!st.enabled) {
+      text = "VQA (Claude): off.";
+      state = "off";
+    } else if (!st.ready) {
+      text = `VQA (Claude): not ready — ${st.why || "not configured"}`;
+      state = "off";
+    } else if (vq.busy) {
+      text = "VQA (Claude): checking the picture…";
+      state = "waiting";
+    } else if (res && res.error) {
+      text = `VQA (Claude): check failed — ${res.error}`;
+      state = "off";
+    } else if (res) {
+      const pct = Math.round((Number(res.confidence) || 0) * 100);
+      const why = res.reason ? `: ${res.reason}` : "";
+      if (res.achieved) {
+        text = `VQA (Claude): Step ${res.step} looks done — ${pct}% confidence${why}${res.advanced ? " · advanced" : ""}`;
+        state = "good";
+      } else {
+        text = `VQA (Claude): Step ${res.step} not yet — ${pct}% confidence${why}`;
+        state = "waiting";
+      }
+    } else {
+      text = `VQA (Claude): press A (done) on the Wio to check Step ${step.number || "?"}.`;
+    }
+    line.textContent = text;
+    line.dataset.state = state;
   }
 
   // The trainee's own hands, drawn over their live picture. Never saved.
@@ -847,6 +886,8 @@
       $("motion-note").textContent = "Waiting for the hand check.";
       $("motion-fill").style.width = "0%";
       $("motion-readout").dataset.state = "idle";
+      $("vqa-line").textContent = "VQA (Claude): —";
+      $("vqa-line").dataset.state = "";
       $("steps").textContent = "";
       $("live-note").textContent = "Loading";
       $("live-note").hidden = false;

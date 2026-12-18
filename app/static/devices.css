@@ -176,3 +176,9 @@ input, select { height: 44px; border-radius: 8px; border: 1px solid var(--line-2
 .motion-readout[data-state="off"] .motion-pct { color: var(--muted); }
 .motion-readout[data-state="off"] .motion-bar i { background: var(--muted-2); }
 .motion-readout[data-state="none"] .motion-note { color: var(--amber); }
+
+/* VQA (Claude) line inside the motion readout */
+.vqa-line { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); font-size: 14px; color: var(--ink-2); min-height: 20px; }
+.vqa-line[data-state="good"] { color: var(--accent); font-weight: 600; }
+.vqa-line[data-state="off"] { color: var(--muted); }
+.vqa-line[data-state="waiting"] { color: var(--amber); }

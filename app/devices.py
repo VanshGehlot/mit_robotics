@@ -19,6 +19,10 @@ What this module adds on top of the first version from the device team:
   * Auto-advance (MUEKRU_AUTO_ADVANCE=1, on by default). When the trainee's live hand
     path covers most of the teacher's hand path for the step (hands.json), the step
     moves on by itself; the Wio beeps on the step change and the page beeps too.
+  * VQA check with Claude (MUEKRU_VQA=1 when the anthropic package and credentials
+    exist). Pressing A ("done") on the Wio sends the newest picture with the step
+    description to Claude; if Claude says it is achieved with enough confidence, the
+    step advances and the Wio beeps.
 
 Rules kept from the rest of the app:
 
@@ -51,6 +55,7 @@ from urllib.parse import parse_qs, urlparse
 
 import accounts
 import recordings
+import vqa
 
 S = None
 TRACK = True          # the live hand check; station.py turns it off with --no-track
@@ -82,6 +87,11 @@ MOTION_COOLDOWN = _env_float("MUEKRU_MOTION_COOLDOWN", 1.5)   # seconds after an
 MOTION_STEP_HZ = 10.0
 MOTION_N = 24
 
+# VQA check with Claude (app/vqa.py): pressing A ("done") on the Wio sends the newest
+# camera picture with the current step's description to Claude, which says whether the
+# step looks achieved.
+VQA_COOLDOWN = _env_float("MUEKRU_VQA_COOLDOWN", 3.0)
+
 NUDGES = {
     "good": ("Good work. Keep going.", 3),
     "slow": ("Slow down a little.", 1),
@@ -96,7 +106,6 @@ RULES = {
     "camera": {"text": "Camera feed lost. Check the camera.", "level": 2, "hold": 4.0, "again": 20.0},
     "hands_out": {"text": "Hands out of view. Work under the camera.", "level": 2, "hold": 4.0, "again": 12.0},
     "one_hand": {"text": "Use both hands, like the teacher.", "level": 2, "hold": 5.0, "again": 15.0},
-    "still": {"text": "Hands are still. Watch the step again.", "level": 1, "hold": 8.0, "again": 20.0},
     "fast": {"text": "Slow down. Follow the teacher's pace.", "level": 1, "hold": 4.0, "again": 15.0},
 }
 STEP_GRACE = 3.0      # after a step change the trainee is reading, not working
@@ -1011,7 +1020,7 @@ def motion_check(job: dict, live: "Live", now: float, pose, advance: bool = True
     return cov
 
 
-def _advance_from_motion(job: dict, live: "Live", now: float) -> bool:
+def _advance_job(job: dict, live: "Live", now: float, source: str, text: str) -> bool:
     """Move the trainee one step on, the same way the trainer's Next button does."""
     trainee_id = job["trainee"]
     rid, idx = job["rid"], job["idx"]
@@ -1032,10 +1041,95 @@ def _advance_from_motion(job: dict, live: "Live", now: float) -> bool:
         live.motion_cov = 0.0
         live.motion_since = 0.0
         live.motion_cooldown_until = now + MOTION_COOLDOWN
-        text = f"Hand movement matched Step {idx + 1}. Moved to Step {idx + 2}."
-        live.events.appendleft({"at": S.now_iso(), "text": text, "source": "motion", "level": 1})
+        live.events.appendleft({"at": S.now_iso(), "text": text, "source": source, "level": 1})
     notify_change()
     return True
+
+
+def _advance_from_motion(job: dict, live: "Live", now: float) -> bool:
+    idx = job["idx"]
+    return _advance_job(job, live, now, "motion",
+                        f"Hand movement matched Step {idx + 1}. Moved to Step {idx + 2}.")
+
+
+def _vqa_sync_step(live: "Live", step_key) -> None:
+    """Forget the last VQA result when the trainee moves to another step."""
+    with _mem:
+        if live.vqa_step_key != step_key:
+            live.vqa_step_key = step_key
+            live.vqa_result = None
+
+
+def _vqa_camera_jpg(cam_id: str):
+    """The newest picture from the trainee's camera, or None if there is none."""
+    if not cam_id:
+        return None
+    relay = relay_for(cam_id)
+    seq, at, jpg = relay.latest()
+    if jpg is None or time.time() - at > 2.0:
+        seq, at, jpg = relay.wait_new(seq, 2.0)
+    if jpg is None or time.time() - at > 5.0:
+        return None
+    return jpg
+
+
+def start_vqa(job: dict, live: "Live", cam_id: str, step_no: int, total: int, description: str) -> bool:
+    """Start one Claude VQA check for the trainee's current step, in a background thread."""
+    st = vqa.status()
+    if not st.get("ready") or total <= 0 or not description:
+        return False
+    with _mem:
+        if live.vqa_busy:
+            return False
+        live.vqa_busy = True
+        live.vqa_step_key = job["step_key"]
+    job_copy = {k: job[k] for k in ("trainee", "step_key", "rid", "idx", "total")}
+    threading.Thread(target=_vqa_worker,
+                     args=(job_copy, live, cam_id, description, step_no, total),
+                     daemon=True, name=f"vqa-{job['trainee']}").start()
+    return True
+
+
+def _vqa_worker(job: dict, live: "Live", cam_id: str, description: str, step_no: int, total: int) -> None:
+    try:
+        jpg = _vqa_camera_jpg(cam_id)
+        if jpg is None:
+            raise RuntimeError("No picture from the camera yet")
+        res = vqa.evaluate(jpg, description, step_no, total)
+    except Exception as e:
+        res = {"ok": False, "error": vqa.safe_error(e)}
+    now = time.time()
+    advanced = False
+    with _mem:
+        live.vqa_busy = False
+        live.vqa_cooldown_until = now + VQA_COOLDOWN
+        if res.get("ok"):
+            achieved = bool(res.get("achieved"))
+            conf = float(res.get("confidence") or 0.0)
+            live.vqa_result = {
+                "at": S.now_iso(), "step": step_no, "achieved": achieved, "confidence": conf,
+                "reason": res.get("reason") or "", "model": res.get("model") or vqa.MODEL,
+                "advanced": False, "error": "",
+            }
+        else:
+            achieved, conf = False, 0.0
+            live.vqa_result = {
+                "at": S.now_iso(), "step": step_no, "achieved": False, "confidence": 0.0,
+                "reason": "", "model": vqa.MODEL, "advanced": False,
+                "error": res.get("error") or "VQA failed",
+            }
+    if res.get("ok") and achieved and conf >= vqa.CONFIDENCE:
+        if step_no >= total:
+            with _mem:
+                live.events.appendleft({"at": S.now_iso(), "source": "vqa", "level": 1,
+                                        "text": f"VQA: Step {step_no} looks done ({conf:.0%}). Last step."})
+            notify_change()
+        else:
+            text = f"VQA: Step {step_no} looks done ({conf:.0%}). Moved to Step {step_no + 1}."
+            advanced = _advance_job(job, live, time.time(), "vqa", text)
+            with _mem:
+                if live.vqa_result and live.vqa_result.get("step") == step_no:
+                    live.vqa_result["advanced"] = advanced
 
 
 # ---------------------------------------------------------------- the live hand check
@@ -1065,6 +1159,10 @@ class Live:
         self.motion_since = 0.0
         self.motion_checked = 0.0
         self.motion_cooldown_until = 0.0
+        self.vqa_busy = False
+        self.vqa_step_key = None
+        self.vqa_result = None
+        self.vqa_cooldown_until = 0.0
 
     def say(self, text: str, level: int, code: str, source: str, seconds: float) -> None:
         self.alert_n += 1
@@ -1112,8 +1210,6 @@ def judge(live: Live, fact: dict, step_key, tracking_on: bool, camera_ok: bool) 
             holds = "hands_out"
         elif fact["hands"] == 2 and two < 0.2 and live.seen > 0.6:
             holds = "one_hand"
-        elif fact["pace"] > 0.15 and live.seen > 0.6 and live.pace < 0.2 * fact["pace"]:
-            holds = "still"
         elif fact["pace"] > 0.15 and live.pace > max(1.2, 4.0 * fact["pace"]):
             holds = "fast"
     elif not fact.get("known") and len(recent4) >= 6 and live.seen < 0.15:
@@ -1322,6 +1418,7 @@ def tick(job: dict, out, tracking_on: bool) -> None:
             live.hands = []
         judge(live, job["fact"], job["step_key"], tracking_on, job["camera_online"])
     motion_check(job, live, now, pose)
+    _vqa_sync_step(live, job["step_key"])
 
 
 # ---------------------------------------------------------------- views
@@ -1470,11 +1567,14 @@ def _motion_trail(live: "Live", seconds: float = 3.0, max_pts: int = 60) -> list
 def live_view(trainee_id: str) -> dict:
     with _mem:
         live = _live.get(trainee_id)
+        vqa_st = vqa.status()
         if live is None:
             return {"status": {"code": "wait", "text": "Waiting for the camera", "level": 0}, "hands": [],
                     "alert": None, "events": [], "seen": 0.0, "pace": "", "age": None,
                     "motion": {"coverage": 0.0, "threshold": MOTION_COVERAGE, "auto": AUTO_ADVANCE,
-                               "template": False, "trail": [], "hold": MOTION_HOLD}}
+                               "template": False, "trail": [], "hold": MOTION_HOLD},
+                    "vqa": {"status": vqa_st, "busy": False, "result": None,
+                            "threshold": vqa.CONFIDENCE}}
         a = live.current_alert()
         hands = [dict(h) for h in live.hands] if time.time() - live.frame_at < 1.5 else []
         trail = _motion_trail(live)
@@ -1489,6 +1589,9 @@ def live_view(trainee_id: str) -> dict:
             "motion": {"coverage": round(live.motion_cov, 2), "threshold": MOTION_COVERAGE,
                        "auto": AUTO_ADVANCE, "template": live.motion_has,
                        "trail": trail, "hold": MOTION_HOLD},
+            "vqa": {"status": vqa_st, "busy": live.vqa_busy,
+                    "result": dict(live.vqa_result) if live.vqa_result else None,
+                    "threshold": vqa.CONFIDENCE},
         }
 
 
@@ -1539,12 +1642,15 @@ def _wio_out(device_id: str, fw: int, button=None, nav=None) -> dict:
                 save(d)
                 idx = nidx
                 moved = True
-        has_camera = bool((d["assignments"].get(trainee_id) or {}).get("camera"))
+        cam_id = (d["assignments"].get(trainee_id) or {}).get("camera")
+        has_camera = bool(cam_id)
     live = live_for(trainee_id)
     pressed = False
+    done_pressed = False
     with _mem:
         if button in ("help", "done"):
             pressed = True
+            done_pressed = button == "done"
             _requests[trainee_id] = {"kind": button, "at": S.now_iso()}
             text = "Trainee asks for help" if button == "help" else "Trainee says: done, please check"
             live.events.appendleft({"at": S.now_iso(), "text": text, "source": "wio", "level": 1})
@@ -1553,6 +1659,11 @@ def _wio_out(device_id: str, fw: int, button=None, nav=None) -> dict:
         notify_change()   # the trainer's page and the trainee's screen see it at once
     if has_camera:
         TRACKER.ensure()
+    if done_pressed and has_camera and total > 0 and lesson["open"]:
+        desc = str((lesson["steps"][idx] or {}).get("description") or "").strip()
+        job = {"trainee": trainee_id, "rid": rid, "idx": idx, "total": total,
+               "step_key": (lesson["rid"], idx)}
+        start_vqa(job, live, cam_id, idx + 1, total, desc)
     description = ascii_line(lesson["steps"][idx]["description"]) if total else ""
     if not lesson["open"]:
         description = ascii_line(lesson["why"] or "This lesson is not open.")

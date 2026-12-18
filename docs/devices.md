@@ -35,13 +35,33 @@ If the laptop's address changes, change `SERVER_HOST` and flash again.
 3. Open the trainee. Prev and Next (or the arrow keys) move their step. The Wio follows in under a second.
 4. The buttons under "Send to the Wio" send a line with a beep.
 
+## VQA check with Claude (A / done)
+
+Pressing **A (done)** on the Wio sends the newest still picture from the trainee's camera
+with the current step's description to Claude. Claude answers whether that step looks
+achieved (JSON: `achieved`, `confidence`, `reason`). If `achieved` is true with
+confidence at least 0.8, the trainee moves to the next step (the Wio beeps on the step
+change and the `/devices` trainee view beeps and logs it); otherwise the result is shown
+under the live picture and nothing moves. On the last step it only reports "looks done".
+The picture is sent and dropped; nothing is saved.
+
+Needs the Anthropic SDK in `.venv` and Anthropic credentials on this laptop:
+
+```
+.venv/bin/pip install anthropic
+ant auth login            # or: export ANTHROPIC_API_KEY=...
+```
+
+Off with `MUEKRU_VQA=0`. Other settings: `MUEKRU_VQA_MODEL` (default `claude-opus-5-5`),
+`MUEKRU_VQA_CONFIDENCE` (0.8), `MUEKRU_VQA_TIMEOUT` (30 s). The trainee view shows
+`VQA (Claude): not ready — ...` when the package or credentials are missing.
+
 ## What the hand check says
 
 | On the Wio | When |
 |:--|:--|
 | Hands out of view. Work under the camera. | no hands in the picture for 4 s, in a step where the teacher's hands are visible |
 | Use both hands, like the teacher. | the teacher uses two hands in this step, the trainee one, for 5 s |
-| Hands are still. Watch the step again. | hands in view but hardly moving for 8 s, in a step where the teacher moves |
 | Slow down. Follow the teacher's pace. | moving about four times faster than the teacher for 4 s |
 | Camera feed lost. Check the camera. | no picture for 4 s |
 
