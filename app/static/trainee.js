@@ -1,9 +1,9 @@
 "use strict";
-/* A trainee's own screen: /trainee/<id>. View only.
-   It shows the step the trainer has this trainee on (set in the Device hub) and
-   nothing else: no other steps, no buttons, no keys. It reads only this trainee's
-   place (/api/devices/trainee), never the shared demo state in /api/state, so it
-   never moves with another trainee or with the stage screen. */
+/* A trainee's own screen: /trainee/<id>.
+   It shows the step this trainee is on and lets them move to the next step or go
+   back one (the same place the trainer sets in the Device hub). It reads only this
+   trainee's place (/api/devices/trainee), never the shared demo state in
+   /api/state, so it never moves with another trainee or with the stage screen. */
 (() => {
   const $ = (id) => document.getElementById(id);
   const POLL_MS = 1000;
@@ -11,6 +11,8 @@
     || new URLSearchParams(location.search).get("id") || "";
   let stepKey = "";
   let range = { start: 0, end: 0 };
+  let step = { index: 0, total: 0 };
+  let moving = false;
 
   async function get(path) {
     const r = await fetch(path, { cache: "no-store" });
@@ -67,12 +69,49 @@
       video.load();
     }
     range = { start: Number(st.start) || 0, end: Number(st.end) || 0 };
+    step = { index: Number(st.index) || 0, total: Number(st.total) || 0 };
+    updateNav();
     const key = `${L.rid}:${st.index}:${d.clip_url || ""}`;
     if (key !== stepKey) {
       stepKey = key;
       if (video.readyState >= 1) seekAndPlay();
     }
   }
+
+  function updateNav() {
+    const has = step.total > 0;
+    $("step-nav").hidden = !has;
+    $("step-back").disabled = moving || !has || step.index <= 0;
+    $("step-next").disabled = moving || !has || step.index >= step.total - 1;
+  }
+
+  async function move(delta) {
+    if (moving || !tid) return;
+    moving = true;
+    $("nav-err").hidden = true;
+    updateNav();
+    try {
+      const r = await fetch("/api/devices/step", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ trainee_id: tid, delta }),
+      });
+      let out = null;
+      try { out = await r.json(); } catch (e) { out = null; }
+      if (!r.ok) throw new Error((out && out.error) || "Could not move to that step");
+      $("conn").hidden = true;
+      render(await get(`/api/devices/trainee?id=${encodeURIComponent(tid)}`));
+    } catch (e) {
+      $("nav-err").textContent = e.message || "Could not move to that step";
+      $("nav-err").hidden = false;
+    } finally {
+      moving = false;
+      updateNav();
+    }
+  }
+
+  $("step-back").addEventListener("click", () => move(-1));
+  $("step-next").addEventListener("click", () => move(1));
 
   function seekAndPlay() {
     const video = $("clip");

@@ -36,7 +36,14 @@ body { font-family: "Bai Jamjuree", sans-serif; background: var(--paper); color:
 .alert[data-level="2"] { background: var(--rose); color: #fff; }
 .alert[data-level="3"] { background: var(--accent); color: #fff; }
 
-
+/* step navigation */
+.step-nav { margin-top: auto; padding-top: 12px; display: flex; gap: 12px; }
+.nav-btn { flex: 1; min-height: 56px; padding: 12px 18px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--card); color: var(--ink); font: inherit; font-size: 20px; font-weight: 600; cursor: pointer; }
+.nav-btn:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); }
+.nav-btn.next { background: var(--accent); border-color: var(--accent); color: #fff; }
+.nav-btn.next:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+.nav-btn:disabled { opacity: 0.4; cursor: default; }
+.nav-err { margin: 0; color: var(--rose); font-weight: 600; }
 
 @media (max-width: 1000px) {
   .lesson { grid-template-columns: 1fr; }
