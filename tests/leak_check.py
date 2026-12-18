@@ -71,7 +71,11 @@ def check_port(port: int, media: Path | None) -> int:
     routes = ["/api/state", "/api/labels", "/api/tests", "/api/rec", *ROBOT_ROUTES, "/api/table/video",
               "/api/coach/step"]
     status, raw, _ = get(port, "/api/rec")
-    rec_ids = [r.get("id") for r in (json.loads(raw).get("recordings") or [])] if status == 200 else []
+    recs = (json.loads(raw).get("recordings") or []) if status == 200 else []
+    rec_ids = [r.get("id") for r in recs]
+    # The four public samples ship their hand tracking in static/samples (on GitHub and the
+    # website), so their outline is not a leak. Every other recording follows the robot gate.
+    public_outline = {f"/api/rec/{r.get('id')}/hands/outline" for r in recs if isinstance(r.get("sample"), dict)}
     for rid in rec_ids:
         routes += [f"/api/rec/{rid}", f"/api/rec/{rid}/hands", f"/api/rec/{rid}/hands/outline", f"/api/table/video?rec={rid}"]
     for lang in [lang.get("code") for lang in st.get("languages") or []][:7]:
@@ -98,7 +102,9 @@ def check_port(port: int, media: Path | None) -> int:
         status, body, kind = get(port, path, head_only=head_only)
         name = path.rsplit("/", 1)[-1].lower()
         problem = ""
-        if path in server_only:
+        if path in public_outline:
+            pass  # a public sample's hand outline (see above)
+        elif path in server_only:
             if status == 200:
                 problem = f"server-only file served ({status})"
         elif path in ROBOT_ROUTES and status != 403:

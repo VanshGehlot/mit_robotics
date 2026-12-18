@@ -541,7 +541,7 @@ input.time { width: 108px; text-align: center; font-variant-numeric: tabular-num
 .btn.big svg { width: 20px; height: 20px; }
 
 /* players fit the screen: the width follows the height that is left */
-.v-player { max-width: min(960px, calc((var(--H, 100vh) - 500px) * 16 / 9)); }
+.v-player { max-width: min(900px, calc((var(--H, 100vh) - 530px) * 16 / 9)); }
 .tx-left .player { max-width: min(100%, calc((var(--H, 100vh) - 720px) * 16 / 9)); }
 .hd-right .player { max-width: min(100%, calc((var(--H, 100vh) - 480px) * 16 / 9)); }
 .ck-left .player { max-width: min(100%, calc((var(--H, 100vh) - 470px) * 16 / 9)); }
@@ -895,3 +895,347 @@ body.wide .hd-right .player { max-width: min(100%, calc((var(--H, 100vh) - 480px
   .bar .screens a:not(.on) { font-size: 0; gap: 0; padding: 0 6px; }   /* numbers only */
   .bar .screens a.ext::after { font-size: 11px; margin-left: 2px; }
 }
+
+/* Watch the final video: on the Ready picture and on the Review video, no extra height */
+.rc-watch, .rv-watch { text-decoration: none; }
+.rc-watch { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(7, 34, 25, 0.18); transition: background 120ms; }
+.rc-watch:hover { background: rgba(7, 34, 25, 0.3); }
+.rv-watch { position: absolute; top: 12px; right: 12px; z-index: 3; }
+.rc-watch span, .rv-watch span {
+  display: inline-flex; align-items: center; gap: 10px; padding: 10px 18px; border-radius: 999px;
+  background: #0d3b2e; color: #fff; font-weight: 600; font-size: 17px; white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+}
+.rv-watch span { font-size: 15px; padding: 8px 14px; background: rgba(13, 59, 46, 0.92); }
+.rc-watch svg, .rv-watch svg { width: 16px; height: 16px; fill: currentColor; stroke: none; flex: none; }
+.rc-watch:hover span, .rv-watch:hover span { background: #f5a81c; color: #0d3b2e; }
+
+
+/* ---------------------------------------------------------------- CRO pass, 18 Dec
+   Less to read, one thing to do per step, the result shown big. */
+.rail { padding: 10px 6px 8px; }
+.rail .st-text small:empty { display: none; }
+.nav-keys { display: none; }
+
+/* upload: the samples are the fast way in, so they get real pictures */
+.sample-grid { gap: 12px; }
+.sample { grid-template-columns: 176px minmax(0, 1fr) auto; padding: 10px 20px 10px 10px; }
+.sample img { width: 176px; }
+.sample-title { font-size: 20px; }
+
+/* video */
+.v-facts { margin: 0 0 14px; font-size: 16px; color: var(--muted); }
+
+/* consent: what is still missing is marked where it lives */
+.status-line.wait { color: #8a5a00; }
+.q.miss .q-text::before, .check.miss > span::before {
+  content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #f5a81c; margin-right: 10px; vertical-align: 2px;
+}
+.field.miss input { box-shadow: inset 0 0 0 2px rgba(245, 168, 28, 0.6); }
+
+/* hands: one big number, his hands as big as the screen allows */
+.hands-split { grid-template-columns: minmax(0, 0.6fr) minmax(0, 1.4fr); }
+.hd-stat { display: grid; gap: 4px; margin-top: 4px; }
+.hd-stat b { font-size: 96px; line-height: 0.95; font-weight: 700; color: var(--accent); letter-spacing: -0.02em; }
+.hd-stat .hd-of { font-size: 21px; font-weight: 600; color: var(--ink); }
+.hd-stat .hd-both { font-size: 17px; color: var(--muted); }
+.hd-result .result { margin-top: 8px; font-size: 21px; font-weight: 600; line-height: 1.35; color: var(--ink); max-width: 22ch; }
+.hd-result .meta { margin-top: 8px; font-size: 16px; }
+.hd-right .cover { max-width: min(100%, calc((var(--H, 100vh) - 585px) * 16 / 9)); margin: 12px auto 0; }
+body.wide .hd-right .cover { max-width: min(100%, calc((var(--H, 100vh) - 470px) * 16 / 9)); }
+.hd-run { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.hd-run .row { margin: 0; gap: 12px; flex-wrap: wrap; align-items: center; }
+.hd-run .btn.ghost { height: 40px; font-size: 16px; padding: 0 16px; }
+.hd-right .player { max-width: min(100%, calc((var(--H, 100vh) - 585px) * 16 / 9)); }
+body.wide .hd-right .player { max-width: min(100%, calc((var(--H, 100vh) - 470px) * 16 / 9)); }
+
+/* small tools as icons: same jobs, less to read */
+.btn.icon { width: 36px; min-width: 36px; padding: 0; display: inline-grid; place-items: center; }
+.btn.icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; margin: 0; }
+.btn.icon[title^="Delete"]:hover { color: #b32a44; box-shadow: inset 0 0 0 1px #b32a44; }
+
+/* languages: a tap saves, this line says so */
+.lang-state { border: 0; background: none; font: inherit; font-size: 17px; font-weight: 600; color: var(--muted); padding: 0; cursor: default;
+  display: inline-flex; align-items: center; gap: 9px; }
+.lang-state:disabled { opacity: 1; }
+.lang-state.good { color: var(--accent); }
+.lang-state.good::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }
+
+/* transcribe: each step in English and the lesson language, the source folded away */
+.tx-step { grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; }
+.tx-tr { font-size: 16px; color: var(--ink-2); line-height: 1.35; }
+.tx-step > .tx-t { white-space: nowrap; align-self: center; }
+.tx-src { margin-top: 10px; font-size: 14px; color: var(--muted); }
+.tx-src summary { cursor: pointer; font-weight: 600; color: var(--ink-2); width: max-content; }
+.tx-src .tx-note { margin-top: 6px; }
+
+/* review: the lesson itself, caption over his hands */
+.step-card .ob-s2 .rv-cap { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); width: min(78%, 780px); text-align: center;
+  padding: 10px 18px 12px; border-radius: 10px; background: rgba(7, 34, 25, 0.84); color: #fff; pointer-events: none; }
+.step-card .ob-s2 .rv-cap-main { font-size: 26px; font-weight: 600; line-height: 1.3; }
+.step-card .ob-s2 .rv-cap-en { font-size: 16px; opacity: 0.85; margin-top: 2px; }
+.step-card .ob-s2 .rv-cap-en:empty { display: none; }
+.rv-pick { display: flex; flex-wrap: wrap; gap: 6px; }
+.rv-lang { border: 0; font: inherit; font-size: 16px; line-height: 1.2; padding: 7px 13px; border-radius: 999px; background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--line-2); cursor: pointer; color: var(--ink-2); }
+.rv-lang:hover { box-shadow: inset 0 0 0 1px var(--accent); color: var(--accent); }
+.rv-lang.on { background: var(--accent); color: #fff; box-shadow: none; }
+.step-card .ob-s2 .rv-state { height: 30px; padding: 0 11px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; font-size: 14px;
+  font-weight: 600; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line-2); white-space: nowrap; }
+.step-card .ob-s2 .rv-state.on { background: #e8f3ee; color: var(--accent); box-shadow: none; }
+.step-card .ob-s2 .rv-state svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+
+/* text buttons */
+.linkish { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--accent); text-decoration: underline;
+  text-underline-offset: 3px; cursor: pointer; }
+.linkish:hover { color: var(--ink); }
+.linkish.danger { color: #b32a44; font-size: 15px; }
+.linkish[hidden] { display: none; }
+
+/* ready: each open box goes straight to its fix */
+.checklist li.no { cursor: pointer; border-radius: 6px; }
+.checklist li.no:hover, .checklist li.no:focus-visible { color: var(--ink); outline: none; }
+.checklist li .fix { margin-left: auto; padding-left: 10px; font-size: 14px; font-weight: 600; color: var(--accent); white-space: nowrap; }
+.checklist li.no:hover .fix { text-decoration: underline; }
+.why-head { color: #8a5a00; }
+
+/* Review: the video column is only as wide as its video, so the step list sits right beside it */
+.step-card .ob-s2 { grid-template-columns: min(calc((var(--H, 100vh) - 650px) * 16 / 9), calc(50% - 14px)) minmax(0, 1fr); }
+.step-card .ob-s2 .s2-left { max-width: 100%; }
+body.wide .step-card .ob-s2 { grid-template-columns: min(calc((var(--H, 100vh) - 540px) * 16 / 9), calc(50% - 14px)) minmax(0, 1fr); }
+@container canvas (max-width: 1100px) {
+  .step-card .ob-s2 { grid-template-columns: 1fr; }
+}
+/* projector: grey text a step darker (about 7:1 on white) */
+:root { --muted: #515d59; --muted-2: #7d8984; }
+
+/* ================================================================ 5 steps, 18 Dec
+   1 Video, 2 Consent and hands, 3 Languages, 4 Lesson (check + review), 5 Ready */
+
+/* 2: his hands, found on this laptop, on the consent page */
+.hands-card { display: grid; gap: 8px; }
+.hands-card h3 { margin: 0; }
+.hc-top { display: flex; align-items: center; gap: 18px; min-height: 52px; }
+.hc-num { font-size: 52px; line-height: 1; font-weight: 700; color: var(--accent); letter-spacing: -0.02em; }
+.hc-text { display: grid; gap: 2px; }
+.hc-result { margin: 0; font-size: 17px; font-weight: 600; color: var(--ink); }
+.hc-meta { margin: 0; font-size: 14px; color: var(--muted); }
+.hc-cover .cover-c { height: 22px; }
+.hands-card:not(.has) .hc-cover { display: none; }
+.hc-run { margin: 0; gap: 12px; }
+.hc-run:empty { display: none; }
+.c-right .err:empty, .c-right .saved:empty { display: none; }
+
+/* 4: the caption on his video, the way the lesson shows it */
+.ls-cap { position: absolute; left: 50%; bottom: 58px; transform: translateX(-50%); width: min(82%, 760px); text-align: center; z-index: 2;
+  padding: 8px 16px 10px; border-radius: 10px; background: rgba(7, 34, 25, 0.84); color: #fff; pointer-events: none; }
+.ls-cap .rv-cap-main { font-size: 24px; font-weight: 600; line-height: 1.3; }
+.ls-cap .rv-cap-en { font-size: 15px; opacity: 0.85; margin-top: 2px; }
+.ls-cap .rv-cap-en:empty, .ls-cap .rv-cap-en[hidden] { display: none; }
+.draft-box { margin: 4px 0 12px; }
+.draft-box h3 { margin: 0 0 6px; }
+
+/* 5: ready, one look then into the demo */
+.rd-split { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 32px; margin-top: 18px; align-items: start; }
+.rd-hero { position: relative; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: var(--track);
+  max-width: calc((var(--H, 100vh) - 470px) * 16 / 9); width: 100%; }
+.rd-hero img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.rd-hero .pp-live { left: 14px; top: 14px; padding: 6px 12px; font-size: 16px; }
+.rd-watch span { font-size: 20px; padding: 14px 26px; }
+.rd-watch svg { width: 18px; height: 18px; }
+.rd-title { font-size: 30px; font-weight: 700; line-height: 1.2; margin: 2px 0 16px; color: var(--ink); }
+.rd-tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.rd-tiles li { display: flex; gap: 14px; align-items: flex-start; padding: 16px 16px 15px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); }
+.rd-tiles li.no { cursor: pointer; border-color: #ecd3a0; background: #fffaf0; }
+.rd-tiles li.no:hover, .rd-tiles li.no:focus-visible { border-color: #f5a81c; outline: none; }
+.rd-mark { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; }
+.rd-mark.done { background: var(--accent); }
+.rd-mark.done svg, .rd-done-mark svg { fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.rd-mark.done svg { width: 22px; height: 22px; }
+.rd-mark.needs { box-shadow: inset 0 0 0 3px #f5a81c; background: #fff; }
+.rd-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.rd-text b { font-size: 19px; color: var(--ink); }
+.rd-sub { font-size: 15px; line-height: 1.35; color: var(--muted); }
+.rd-tiles .fix { margin-top: 4px; font-size: 15px; font-weight: 700; color: var(--accent); }
+.rd-cta { margin-top: 18px; }
+.rd-cta .btn.big.wide { width: 100%; height: 60px; font-size: 21px; }
+.btn.todo { background: #f5a81c; color: #0d3b2e; }
+.btn.todo:hover { background: #e59a10; color: #0d3b2e; }
+.btn.todo svg { stroke: currentColor; }
+.rd-cta .why-head { margin-top: 10px; }
+.rd-done { display: flex; align-items: center; gap: 16px; padding: 16px 18px; border-radius: 12px; background: var(--accent-soft); margin-bottom: 14px; }
+.rd-done > span:last-child { display: grid; gap: 2px; }
+.rd-done .big-line { font-size: 24px; }
+.rd-done .big-line::before { display: none; }
+.rd-done-mark { flex: none; width: 56px; height: 56px; border-radius: 50%; background: var(--accent); display: grid; place-items: center; }
+.rd-done-mark svg { width: 30px; height: 30px; }
+.rd-done.pop { animation: rd-in 360ms ease-out both; }
+.rd-done.pop .rd-done-mark { animation: rd-pop 560ms cubic-bezier(0.2, 0.9, 0.3, 1.3) 120ms both; }
+@keyframes rd-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes rd-pop { from { opacity: 0; transform: scale(0.4); } to { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .rd-done.pop, .rd-done.pop .rd-done-mark { animation: none; } }
+.rd-del { margin-top: 16px; }
+body.wide .rd-hero { max-width: calc((var(--H, 100vh) - 330px) * 16 / 9); }
+@container canvas (max-width: 1100px) {
+  .rd-split { grid-template-columns: 1fr; }
+  .rd-hero { max-width: none; }
+}
+/* five steps across the bar (and down the left column on the wide screen) */
+.rail { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.rail button .st-name { font-size: 17px; }
+body.wide #canvas .rail { grid-template-rows: repeat(7, minmax(0, 1fr)); }
+/* ready: the picture column hugs the picture, so no gap opens on a wide screen */
+.rd-split { grid-template-columns: min(calc((var(--H, 100vh) - 470px) * 16 / 9), calc(52% - 16px)) minmax(0, 1fr); }
+.rd-hero { max-width: none; }
+body.wide .rd-split { grid-template-columns: min(calc((var(--H, 100vh) - 330px) * 16 / 9), calc(50% - 16px)) minmax(0, 1fr); }
+/* lesson on a wide screen: the video column is as wide as the video */
+body.wide .step-card .check-split { grid-template-columns: min(calc((var(--H, 100vh) - 470px) * 16 / 9), calc(50% - 14px)) minmax(0, 1fr); }
+@container canvas (max-width: 1100px) { .rd-split { grid-template-columns: 1fr; } }
+
+/* ready: the Watch player is the page; a slim strip holds the ticks and the one button */
+#canvas .step-card:has(.rd-split) { display: flex; flex-direction: column; }
+.rd-split { flex: 1 1 auto; min-height: 0; grid-template-columns: minmax(0, 1fr) clamp(340px, 28%, 480px); grid-template-rows: minmax(0, 1fr);
+  gap: 22px; margin-top: 10px; align-items: stretch; }
+body.wide .rd-split { grid-template-columns: minmax(0, 1fr) 480px; }
+.rd-frame { display: block; width: 100%; height: 100%; min-height: 0; border: 0; border-radius: 14px; background: #f3f4f0; box-shadow: inset 0 0 0 1px var(--line); }
+.rd-noclip { display: grid; place-items: center; color: var(--muted); font-size: 18px; }
+.rd-right { display: flex; flex-direction: column; min-height: 0; }
+.rd-title { font-size: 22px; margin: 0 0 10px; }
+.rd-tiles { grid-template-columns: 1fr; gap: 8px; }
+.rd-tiles li { padding: 10px 12px; gap: 12px; align-items: center; }
+.rd-mark { width: 30px; height: 30px; }
+.rd-mark.done svg { width: 17px; height: 17px; }
+.rd-text b { font-size: 17px; }
+.rd-sub { font-size: 14px; }
+.rd-tiles .fix { margin-top: 1px; font-size: 14px; }
+.rd-cta { margin-top: auto; padding-top: 12px; }
+.rd-cta .btn.big.wide { height: 58px; font-size: 20px; }
+.rd-cta .row { flex-wrap: wrap; gap: 10px; }
+.rd-done { padding: 12px 14px; gap: 12px; margin-bottom: 10px; }
+.rd-done-mark { width: 44px; height: 44px; }
+.rd-done-mark svg { width: 24px; height: 24px; }
+.rd-done .big-line { font-size: 20px; }
+.rd-del { margin-top: 8px; }
+@container canvas (max-width: 1100px) { .rd-split { grid-template-columns: 1fr; grid-template-rows: minmax(260px, 1fr) auto; } }
+
+/* robot lab: the lab for this one recording fills the step */
+/* one header row (title + caption left, the step line right); the lab takes every pixel below it */
+#canvas .step-card:has(.lab-frame) { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr);
+  column-gap: 24px; row-gap: 8px; padding: 12px 24px 14px; }
+.step-card:has(.lab-frame) > .eyebrow { grid-column: 2; grid-row: 1; align-self: center; margin: 0; }
+.step-card:has(.lab-frame) > .lab-head { grid-column: 1; grid-row: 1; display: flex; align-items: baseline; gap: 16px; min-width: 0; }
+.lab-head h2 { font-size: 26px; font-weight: 600; margin: 0; white-space: nowrap; }
+.lab-head .lab-cap { margin: 0; max-width: none; font-size: 17px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lab-frame { display: block; grid-column: 1 / -1; grid-row: 2; width: 100%; height: 100%; min-height: 0; border: 0; border-radius: 14px; background: #f3f4f0; box-shadow: inset 0 0 0 1px var(--line); }
+.lab-locked { display: grid; place-items: center; text-align: center; padding: 28px; }
+.lab-locked b { display: block; color: var(--ink); font-size: 28px; margin-bottom: 10px; }
+.lab-locked p { margin: 0 auto; max-width: 560px; color: var(--muted); font-size: 18px; line-height: 1.5; }
+
+/* ready: his lesson fills the step; one header row (title, step line, notes, one button) */
+#canvas .step-card:has(.rd-frame) { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr);
+  column-gap: 18px; row-gap: 8px; padding: 12px 24px 14px; align-items: center; }
+.step-card:has(.rd-frame) > .eyebrow { grid-column: 2; grid-row: 1; margin: 0; min-width: 0; }
+.rd-head { display: contents; }
+.rd-head > h2 { grid-column: 1; grid-row: 1; font-size: 26px; font-weight: 600; margin: 0; white-space: nowrap; }
+.rd-notes { grid-column: 3; grid-row: 1; justify-self: end; text-align: right; min-width: 0; }
+.rd-notes p { margin: 0; font-size: 15px; }
+.rd-notes p:empty { display: none; }
+.rd-act { grid-column: 4; grid-row: 1; display: flex; align-items: center; gap: 14px; white-space: nowrap; }
+.step-card:has(.rd-frame) > .rd-frame { grid-column: 1 / -1; grid-row: 2; align-self: stretch; }
+.rd-act .rd-done { display: inline-flex; align-items: center; gap: 8px; padding: 0; margin: 0; background: none; border-radius: 0; color: var(--accent); font-size: 17px; }
+.rd-act .rd-done-mark { width: 28px; height: 28px; }
+.rd-act .rd-done-mark svg { width: 16px; height: 16px; }
+.rd-act .linkish { font-size: 15px; }
+/* video step: the delete link sits under the facts, two clicks */
+.v-facts .v-del { display: flex; align-items: baseline; gap: 10px; margin-top: 8px; white-space: nowrap; line-height: 1.4; }
+
+/* ---- 12-18: no coloured left bars on cards, no fade under the bottom bar. An approved step is
+   shown by its Approve switch; the open or playing step gets one soft ring. */
+.ck-right .srow.ok { box-shadow: none; }
+.ck-right .srow.ok.now, .ck-right .srow.open, .ck-right .srow.open.ok { box-shadow: 0 0 0 3px var(--accent-soft); border-color: var(--accent); }
+.step-card .ob-s2 .rv.sel { box-shadow: 0 0 0 3px var(--accent-soft); }
+.nav-row { background: var(--paper); }
+
+/* ---- Video step: his video large on the left, the job name and facts beside it. */
+.step-card:has(> .v-player) { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(340px, 1fr); grid-template-rows: auto auto auto 1fr; column-gap: 40px; align-content: start; }
+.step-card:has(> .v-player) > * { grid-column: 1 / -1; }
+.step-card:has(> .v-player) > .v-player { grid-column: 1; grid-row: 3 / span 2; align-self: start; width: 100%; max-width: calc((var(--H, 100vh) - 400px) * 16 / 9); margin: 8px 0 0; }
+.step-card:has(> .v-player) > .section { grid-column: 2; grid-row: 3; margin-top: 8px; }
+.step-card:has(> .v-player) > .section .field { max-width: none !important; }
+.step-card:has(> .v-player) > .v-facts { grid-column: 2; grid-row: 4; align-self: start; margin: 14px 0 0; line-height: 1.7; }
+
+/* ---- MueKru engine step, 12-18: his video with his hands on the left, four stages on the right. */
+.eg { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(420px, 1fr); gap: 40px; align-items: start; margin-top: 6px; }
+.eg-stage { width: 100%; max-width: calc((var(--H, 100vh) - 430px) * 16 / 9); }
+.eg-stage video { pointer-events: none; }
+.eg-scan { position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--accent); opacity: 0.85; animation: eg-scan 2.5s linear infinite; pointer-events: none; }
+.eg.done .eg-scan { display: none; }
+@keyframes eg-scan { from { top: 0; } to { top: calc(100% - 3px); } }
+.eg-chip { position: absolute; left: 12px; bottom: 12px; padding: 7px 11px; border-radius: 8px; background: rgba(255, 255, 255, 0.94); color: var(--ink); font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.eg-chip:empty { display: none; }
+.eg-head { display: flex; align-items: baseline; gap: 16px; min-height: 64px; }
+.eg-pct { font-size: 58px; line-height: 1; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); font-variant-numeric: tabular-nums; min-width: 3.1ch; }
+.eg-status { font-size: 18px; color: var(--muted); }
+.eg.done .eg-status { color: var(--accent); font-weight: 600; }
+.eg-bar { height: 10px; border-radius: 5px; background: var(--accent-soft); margin: 12px 0 18px; overflow: hidden; }
+.eg-bar i { display: block; height: 100%; width: 0; border-radius: 5px; background: var(--accent); }
+.eg-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.eg-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 13px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); opacity: 0.5; transition: opacity 0.25s, border-color 0.25s, box-shadow 0.25s; }
+.eg-row.on { opacity: 1; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.eg-row.ok, .eg-row.miss { opacity: 1; }
+.eg-dot { width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--line-2); display: grid; place-items: center; font-size: 14px; font-weight: 600; color: var(--muted); box-sizing: border-box; }
+.eg-dot svg { width: 18px; height: 18px; fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.eg-row.on .eg-dot { color: transparent; border-color: var(--accent-soft); border-top-color: var(--accent); animation: eg-spin 0.8s linear infinite; }
+.eg-row.ok .eg-dot { background: var(--accent); border-color: var(--accent); animation: eg-pop 0.28s ease-out; }
+@keyframes eg-spin { to { transform: rotate(360deg); } }
+@keyframes eg-pop { from { transform: scale(0.6); } to { transform: scale(1); } }
+.eg-name { display: block; font-size: 19px; font-weight: 600; color: var(--ink); }
+.eg-det { display: block; margin-top: 2px; font-size: 15.5px; line-height: 1.35; color: var(--muted); }
+.eg-num { font-size: 27px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; min-width: 84px; text-align: right; }
+.eg-foot { display: flex; align-items: center; gap: 14px; margin-top: 16px; min-height: 38px; }
+.eg-note { font-size: 15px; color: var(--muted); }
+body.wide .eg { grid-template-columns: minmax(0, 1fr) minmax(420px, 1fr); }
+@media (prefers-reduced-motion: reduce) { .eg-scan, .eg-row.on .eg-dot, .eg-row.ok .eg-dot { animation: none; } }
+
+/* engine step on a very wide screen: the left column is as wide as the video, so there is no gap in the middle */
+body.wide .eg { grid-template-columns: minmax(0, calc((var(--H, 100vh) - 430px) * 16 / 9)) minmax(420px, 960px); }
+
+/* ---- Step rail as progress, 12-18: every step before the one you are on turns green, and so
+   does the line that leads to it. A step that is really finished shows a tick; one you only
+   passed keeps its number. A finished step further ahead stays quiet until you reach it. */
+.rail button::before { transition: background 0.3s; }
+.rail button:has(~ button.on) .dot { background: var(--accent); box-shadow: none; }
+.rail button:has(~ button.on) .dot b { color: #fff; }
+.rail button:has(~ button.on) .st-name { color: var(--ink); }
+.rail button:has(~ button.on)::before, .rail button.on::before { background: var(--accent); }
+.rail button.on ~ button::before { background: var(--track); }
+.rail button.on ~ button.done .dot { background: var(--accent-soft); box-shadow: inset 0 0 0 2px rgba(15, 74, 58, 0.35); }
+.rail button.on ~ button.done .dot svg { stroke: var(--accent); }
+
+/* ---- Last step: no Back button row (the step rail and the arrow keys go back), so the
+   player gets the full height. The row is hidden exactly when Next is hidden. */
+.nav-row:has(> #btn-next[hidden]) { display: none; }
+.step-card:has(~ .nav-row > #btn-next[hidden]) { margin-bottom: 16px; }
+
+/* Simulated mode only: a public sample shows the whole flow, marked so nobody reads it as his real answers */
+.eyebrow .sim-tag { display: inline-flex; align-items: center; padding: 2px 10px; border-radius: 999px; border: 1px solid #f5a81c; background: #fff7e6; color: #0d3b2e; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: visible; }
+.eyebrow .sim-tag[hidden] { display: none; }
+.eyebrow .sim-why { color: #0d3b2e; font-size: 13px; }
+.eyebrow .sim-why[hidden] { display: none; }
+
+/* ---- Video step, 12-18: a bigger video. The title and the step line share one row, the
+   player takes the height that is left and the video's own shape (no side bars), and the
+   job name sits beside it. No simulated tag here: this step makes no consent claim; the tag
+   stays on Consent and on Ready. */
+.step-card:has(> .v-player) { grid-template-columns: auto minmax(320px, 1fr); grid-template-rows: auto auto 1fr; column-gap: 18px; }
+.step-card:has(> .v-player) > h2 { grid-column: 1 / -1; grid-row: 1; margin: 0; align-self: center; justify-self: start; }
+.step-card:has(> .v-player) > .eyebrow { grid-column: 1 / -1; grid-row: 1; margin: 0 0 0 102px; align-self: center; justify-self: start; }
+.step-card:has(> .v-player) > .eyebrow .sim-tag, .step-card:has(> .v-player) > .eyebrow .sim-why { display: none; }
+.step-card:has(> .v-player) > .v-player { grid-column: 1; grid-row: 2 / span 2; width: auto; max-width: 100%; margin: 14px 0 0; justify-self: start; }
+.step-card:has(> .v-player) > .v-player .stage { width: fit-content; max-width: 100%; aspect-ratio: auto; background: none; }
+.step-card:has(> .v-player) > .v-player video { display: block; width: auto; max-width: 100%; height: calc(var(--H, 100vh) - 364px); aspect-ratio: auto; border-radius: 12px; }
+.step-card:has(> .v-player) > .section { grid-column: 2; grid-row: 2; margin: 14px 0 0 22px; max-width: 560px; }
+.step-card:has(> .v-player) > .v-facts { grid-column: 2; grid-row: 3; margin: 14px 0 0 22px; }
+
+/* Vansh 12-18: no "Simulated consent" tag on screen */
+.eyebrow .sim-tag { display: none !important; }

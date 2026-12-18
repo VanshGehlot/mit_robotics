@@ -137,15 +137,19 @@ try {
     return [ok, `new ${rid}: title "${rec && rec.title}", file ${rec && rec.upload && rec.upload.name}, ${rec && rec.upload && rec.upload.duration_s} s; title box "${title}"`];
   });
 
-  await check("S3", "A title typed first wins over the sample's name", async () => {
+  await check("S3", "No name box before the video: the sample keeps its own name, and step 1 renames it", async () => {
     await open("#new");
     await waitFor("document.querySelectorAll('#sample-grid .sample').length === 4", 8000, "4 sample cards");
-    await ev(`(() => { const t = document.getElementById('title'); t.value = 'Our own name for it'; t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    const noBox = await ev("!document.getElementById('title')");
+    const want = await ev("document.querySelectorAll('#sample-grid .sample')[3].dataset.title");
     await ev("document.querySelectorAll('#sample-grid .sample')[3].click()");
-    await waitFor("/^#rec=[^&]+&step=1$/.test(location.hash) && !!document.querySelector('#step-card video')", 30000, "the second new recording");
+    await waitFor("/^#rec=[^&]+&step=1$/.test(location.hash) && !!document.querySelector('#step-card video') && !!document.getElementById('title')", 30000, "the second new recording");
     const rid = decodeURIComponent(/^#rec=([^&]+)/.exec(await ev("location.hash"))[1]);
     const rec = (await recList()).find((r) => r.id === rid);
-    return [rec && rec.title === "Our own name for it" && rec.upload.name === "floor-switch-wiring.mp4", `title "${rec && rec.title}", file ${rec && rec.upload && rec.upload.name}`];
+    await ev(`(() => { const t = document.getElementById('title'); t.value = 'Our own name for it'; t.dispatchEvent(new Event('input', { bubbles: true })); t.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    const after = await waitRec(rid, (x) => x.title === "Our own name for it", 8000).catch(() => null);
+    return [noBox && rec && rec.title === want && rec.upload.name === "floor-switch-wiring.mp4" && !!after,
+      `no box before the video ${noBox}; title "${rec && rec.title}" (card "${want}"), file ${rec && rec.upload && rec.upload.name}; renamed ${!!after}`];
   });
 
   await check("S4", "Exactly two new recordings, and the demo recording is still active", async () => {
@@ -199,24 +203,22 @@ try {
     await shot("proof/onboard_consent.png");
     return [!!r, `consent ${r.consent_confirmed}, owned ${r.checks.owned}, nothing private ${r.checks.no_private}`];
   });
-  await check("S9", "A sample's hands and robot poses are in as soon as the clip is ready; the button stays instant", async () => {
-    await open(at(3));
-    await waitFor("!!document.getElementById('btn-hands') && !document.getElementById('btn-hands').disabled", 8000, "hands button");
-    const greenBefore = await ev("[...document.querySelectorAll('#btn-hands, #btn-next')].filter((b) => !b.classList.contains('ghost')).map((b) => b.id).join()");
+  await check("S9", "A sample's hands and robot poses are in on arrival, on the consent page, with no button to press", async () => {
     const t0 = Date.now();
-    await ev("document.getElementById('btn-hands').click()");
-    const r = await waitRec(firstRid, (x) => x.hands && x.job && x.job.kind === "hands" && x.job.state === "done", 10000);
-    const ms = Date.now() - t0;
+    await open(at(2));
     await waitFor("/Hands found in/.test(document.getElementById('hands-result').innerText)", 6000, "hands result line");
-    await sleep(500);
-    const greenAfter = await ev("[...document.querySelectorAll('#btn-hands, #btn-next')].filter((b) => !b.classList.contains('ghost')).map((b) => b.id).join()");
+    const ms = Date.now() - t0;
+    const r = await waitRec(firstRid, (x) => x.hands && x.hands.frames_total > 0, 4000);
+    const noButton = await ev("document.getElementById('btn-hands').hidden");
+    await waitFor("!!document.getElementById('btn-next') && !document.getElementById('btn-next').classList.contains('ghost')", 4000, "Next is the green button");
+    await sleep(400);
     await shot("proof/onboard_hands_sample.png");
-    // The saved hands load with the clip, so the step is already done on arrival: Next is the green button.
-    return [ms < 3000 && r.has_3d && /Saved hand tracking/.test(r.job.message) && greenBefore === "btn-next" && greenAfter === "btn-next",
-      `${ms} ms; ${r.job.message}; green button before: ${greenBefore}, after: ${greenAfter}`];
+    // The saved hands load with the clip, so consent plus hands is done on arrival: Next is the green button.
+    return [ms < 3000 && r.has_3d && noButton,
+      `${ms} ms to the result; 3D ${r.has_3d}; no Find hands button ${noButton}; Next is green`];
   });
   await check("S11", "Languages first: all 15 can be picked before any steps; Thai, Burmese, Hindi and Japanese saved", async () => {
-    await open(at(4));
+    await open(at(3));
     await waitFor("document.querySelectorAll('#lang-groups .lang-opt').length >= 15", 8000, "language options");
     const n = await ev("document.querySelectorAll('#lang-groups .lang-opt').length");
     const allOpen = await ev("[...document.querySelectorAll('#lang-groups .lang-opt')].filter((b) => b.dataset.code !== 'en').every((b) => !b.disabled)");
@@ -229,26 +231,28 @@ try {
     await sleep(400);
     const prev = await ev("document.querySelectorAll('#lang-prev .lp-row').length");
     await shot("proof/onboard_languages.png");
-    return [n === 15 && allOpen && prev === 5 && !!r && r.steps.length === 0,
-      `${n} languages offered, all open before transcribing: ${allOpen}; saved ${r.languages.chosen.join(", ")} with ${r.steps.length} steps; plan shows ${prev} rows`];
+    // A sample's saved steps now arrive with its clip, so steps may already be there.
+    return [n === 15 && allOpen && prev === 5 && !!r,
+      `${n} languages offered, all open: ${allOpen}; saved ${r.languages.chosen.join(", ")} (${r.steps.length} saved steps came with the clip); plan shows ${prev} rows`];
   });
-  await check("S10", "AI transcription is instant and offline for a sample, in the languages picked first", async () => {
-    await open(at(5));
-    await waitFor("!!document.getElementById('btn-draft') && !document.getElementById('btn-draft').disabled", 8000, "transcribe button enabled");
-    const agreeHidden = await ev("document.getElementById('draft-agree').closest('label').hidden");
+  await check("S10", "A sample's steps are written when the Lesson opens, offline, in the languages picked first", async () => {
     const t0 = Date.now();
-    await ev("document.getElementById('btn-draft').click()");
-    const r = await waitRec(firstRid, (x) => x.steps.length === 4 && x.job && x.job.kind === "draft" && x.job.state === "done", 10000);
+    await open(at(5));
+    await waitFor("document.querySelectorAll('#srows .srow').length > 0 || (!!document.getElementById('btn-draft') && !document.getElementById('btn-draft').disabled)", 8000, "steps or the step writer");
+    const hadWriter = await ev("!!document.getElementById('btn-draft')");
+    const agreeHidden = hadWriter ? await ev("document.getElementById('draft-agree').closest('label').hidden") : true;
+    if (hadWriter) await ev("document.getElementById('btn-draft').click()");
+    const r = await waitRec(firstRid, (x) => x.steps.length === 4 && (!x.job || x.job.state !== "running"), 10000);
+    await waitFor("document.querySelectorAll('#srows .srow').length === 4 && !document.getElementById('draft-box')", 6000, "4 steps listed");
     const ms = Date.now() - t0;
-    await waitFor("document.querySelectorAll('#tx-steps .tx-step').length === 4", 6000, "4 steps listed");
-    await sleep(1500);
+    await sleep(1200);
     await shot("proof/onboard_transcribe.png");
     const lesson = (r.languages.lesson || []).join();
-    return [ms < 3000 && agreeHidden && r.draft_source === "saved_sample" && lesson === "th,my,hi,ja,en" && /4 languages you picked/.test(r.job.message),
-      `${ms} ms; ${r.steps.length} steps, source ${r.draft_source}; lesson languages ${lesson}; agreement box hidden ${agreeHidden}; "${r.job.message}"`];
+    return [ms < 4000 && agreeHidden && r.draft_source === "saved_sample" && lesson === "th,my,hi,ja,en",
+      `${ms} ms; ${r.steps.length} steps, source ${r.draft_source}; lesson languages ${lesson}; ${hadWriter ? "loaded with one click" : "already there on arrival"}`];
   });
-  await check("S12", "Check: the translation column is the first chosen language; every step approved", async () => {
-    await open(at(6));
+  await check("S12", "Lesson: the translation column is the first chosen language; every step approved", async () => {
+    await open(at(5));
     await waitFor("document.querySelectorAll('#srows .srow').length === 4", 8000, "4 step rows");
     const lang = await ev("document.querySelector('#srows .s-th').dataset.lang");
     await ev("document.querySelectorAll('#srows .s-ok').forEach((c) => { if (!c.checked) c.click(); })");
@@ -260,22 +264,22 @@ try {
     await shot("proof/onboard_check.png");
     return [lang === "th" && !!r && switches === 4, `translation column ${lang}; approved ${r.ready.approved} of ${r.ready.steps_total}; ${switches} green Approve switches`];
   });
-  await check("S18", "Review shows the steps like the lesson: 4 approved cards, a tag per picked language, a click plays the step", async () => {
-    await open(at(7));
-    await waitFor("document.querySelectorAll('#review-list .rv').length === 4", 8000, "4 review cards");
-    const tags = await ev("document.querySelectorAll('#review-list .rv:first-child .lp').length");
-    const approved = await ev("document.querySelectorAll('#review-list .rv.approved').length");
-    const segs = await ev("document.querySelectorAll('#ob-tl-segs .tl-seg').length");
-    const start = (await waitRec(firstRid, () => true, 2000)).steps[2].start;
-    await ev("document.querySelectorAll('#review-list .rv-main')[2].click()");
-    await waitFor(`Math.abs(document.getElementById('ob-review-video').currentTime - ${start}) < 1.5`, 5000, "third step plays");
-    await sleep(700);
+  await check("S18", "Lesson shows each step the way the learner gets it: Thai caption on his video, English under it", async () => {
+    await open(at(5));
+    await waitFor("document.querySelectorAll('#srows .srow').length === 4", 8000, "4 step rows");
+    const steps = (await waitRec(firstRid, () => true, 2000)).steps;
+    await ev("document.querySelectorAll('#srows .srow')[2].querySelector('button[title=\"Play this step\"]').click()");
+    await waitFor(`Math.abs(document.querySelector('#step-card video').currentTime - ${steps[2].start}) < 1.5`, 5000, "third step plays");
+    const want = JSON.stringify((steps[2].th || "").trim());
+    await waitFor(`!document.getElementById('lesson-cap').hidden && document.querySelector('#lesson-cap .rv-cap-main').innerText.trim() === ${want}`, 5000, "Thai caption of step 3");
+    const en = await ev("document.querySelector('#lesson-cap .rv-cap-en').innerText.trim()");
+    const segs = await ev("document.querySelectorAll('.ck-left .timeline .seg-step').length");
+    await sleep(500);
     await shot("proof/onboard_review.png");
-    return [tags === 4 && approved === 4 && segs === 4,
-      `${approved} approved cards; ${tags} language tags on step 1 (th, my, hi, ja); ${segs} timeline blocks; third step plays from ${start} s`];
+    return [en === (steps[2].en || "").trim() && segs === 4, `caption "${steps[2].th}" / "${en}"; ${segs} timeline blocks`];
   });
   await check("S13", "In the demo, the lesson has every step and exactly the chosen languages, even in stage mode", async () => {
-    await open(at(8));
+    await open(at(7));
     await waitFor("!!document.getElementById('btn-activate') && !document.getElementById('btn-activate').disabled", 10000, "Use in the demo enabled");
     await sleep(400);
     await shot("proof/onboard_ready.png");
@@ -321,17 +325,16 @@ try {
   // Where an element ends, against the top of the bottom bar (or the window when the bar is hidden).
   const place = (sel) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return "missing";
     const b = e.getBoundingClientRect().bottom; const n = document.getElementById("nav-row");
-    const top = n && !n.hidden ? n.getBoundingClientRect().top : innerHeight;
+    const top = n && !n.hidden && n.getBoundingClientRect().height ? n.getBoundingClientRect().top : innerHeight;
     return b <= top + 0.5 ? "ok" : "under the bar by " + Math.round(b - top) + " px"; })()`);
   const FIT = [
     [1, [".v-player"]],
-    [2, ["#c-status", ".tri[data-q='face']", "#c-share", "#c-private"]],
-    [3, ["#btn-hands", "#hands-result", "#hands-coverage"]],
-    [4, ["#btn-save-langs", "#lang-groups .lang-opt[data-code='en']"]],
-    [5, ["#btn-draft", ".tx-left .ctrl", "#tx-steps .tx-step:last-child"]],
-    [6, [".ck-left .stage", "#approved-line", "#srows .srow:first-child .approve"]],
-    [7, ["#ob-review-play", ".approve-summary", ".ob-s2 .s2-right"]],
-    [8, ["#ready-list", "#btn-open-demo"]],
+    [2, ["#c-status", ".tri[data-q='face']", "#c-share", "#c-private", "#hands-result"]],
+    [3, ["#btn-save-langs", "#lang-groups .lang-opt[data-code='en']"]],
+    [4, ["#eg-rows", "#eg-pct", ".eg-stage video"]],
+    [5, [".ck-left .stage", "#approved-line", "#srows .srow:first-child .approve"]],
+    [6, ["#lab-frame"]],
+    [7, ["#ready-watch", "#btn-open-demo"]],
   ];
   for (const [w, hgt, need] of [[1920, 1080, "all"], [1440, 900, "first"]]) {
     await check(w === 1920 ? "S15" : "S16", w === 1920
@@ -362,26 +365,65 @@ try {
       await send("Input.dispatchKeyEvent", { type: "keyUp", key: k, code: k, windowsVirtualKeyCode: code });
     };
     const stepNow = () => ev("Number(new URLSearchParams(location.hash.slice(1)).get('step'))");
-    await open(at(4));
+    await open(at(3));
     await waitFor("!!document.querySelector('#lang-groups .lang-opt[data-code=\"ko\"]')", 8000, "languages");
     await ev("document.querySelector('#lang-groups .lang-opt[data-code=\"ko\"]').click()");
     await sleep(150);
     await key("ArrowRight", 39);
-    await waitFor("!!document.getElementById('btn-draft')", 8000, "transcribe step after the arrow key");
+    await waitFor("!!document.getElementById('eg-rows')", 8000, "engine step after the arrow key");
     const after = await stepNow();
     const r = await waitRec(firstRid, (x) => (x.languages.chosen || []).includes("ko"), 8000);
-    await open(at(6));
-    await waitFor("document.querySelectorAll('#srows .srow').length > 0", 8000, "check step");
+    await open(at(5));
+    await waitFor("document.querySelectorAll('#srows .srow').length > 0", 8000, "lesson step");
     await ev("document.querySelector('#srows .s-en').focus()");
     await key("ArrowRight", 39);
     await sleep(400);
     const typing = await stepNow();
     await ev("document.activeElement.blur()");
     await key("ArrowLeft", 37);
-    await waitFor("!!document.getElementById('btn-draft')", 8000, "back to transcribe");
+    await waitFor("!!document.getElementById('eg-rows')", 8000, "back to the engine step");
     const back = await stepNow();
-    return [after === 5 && typing === 6 && back === 5 && !!r,
+    return [after === 4 && typing === 5 && back === 4 && !!r,
       `right arrow went from Languages to step ${after}; Korean saved on the way: ${!!r} (${r && r.languages.chosen.join(", ")}); arrow while typing stayed on ${typing}; left arrow went to ${back}`];
+  });
+
+  await check("S20", "Robot lab: a sample's lab loads inside the step, read only, with its 3D count in the caption", async () => {
+    await open(at(6));
+    await waitFor("!!document.getElementById('lab-frame')", 8000, "lab frame");
+    await waitFor("(() => { const t = document.getElementById('lab-cap').innerText; return /3D in \\d+ of \\d+ frames/.test(t) ? t : ''; })()", 20000, "3D count in the caption");
+    const cap = await ev("document.getElementById('lab-cap').innerText");
+    const inner = await ev(`(() => { const d = document.getElementById('lab-frame').contentDocument; const se = d.scrollingElement;
+      return { embed: d.documentElement.classList.contains('tn-embed'), loaded: !!d.getElementById('loading') && d.getElementById('loading').hidden,
+        meta: d.getElementById('meta').textContent, scroll: se.scrollHeight - se.clientHeight }; })()`);
+    await shot("proof/onboard_robot_lab_sample.png");
+    return [!!cap && inner.embed && inner.loaded && /3D in/.test(inner.meta), `${cap} | lab: ${inner.meta.trim().replace(/\s+/g, " ")} | inner scroll ${inner.scroll}px`];
+  });
+
+  await check("S21", "MueKru engine: says it is a replay, Skip ends it at once, and its numbers are the recording's own", async () => {
+    await open(at(4));
+    await waitFor("!!document.getElementById('eg-rows')", 8000, "engine step");
+    const note = await ev("document.querySelector('.eg-note').innerText");
+    await ev("(() => { const b = document.getElementById('eg-skip'); if (b && !b.hidden) b.click(); })()");
+    await waitFor("document.getElementById('eg').classList.contains('done') && !document.getElementById('eg-again').hidden && document.getElementById('eg-pct').innerText === '100%'", 4000, "engine done");
+    const nums = await ev("[...document.querySelectorAll('#eg-rows .eg-num')].map((e) => Number(e.innerText.replace(/[^0-9]/g, '') || 0))");
+    const r = await waitRec(firstRid, () => true, 3000);
+    const steps = (r.ready || {}).steps_total || 0, hands = (r.hands || {}).frames_with_hands || 0;
+    await shot("proof/onboard_engine_sample.png");
+    return [/replay of the results/.test(note) && /Sample video/.test(note) && nums[0] === steps && nums[1] === hands && steps > 0 && hands > 0,
+      `note "${note}" | numbers ${nums.join(", ")} | recording: ${steps} steps, hands in ${hands} frames`];
+  });
+
+  await check("S19", "No AI names on any of the 7 steps or the upload page (proper names aside)", async () => {
+    const hits = [];
+    for (const [hash, sel] of [[at(1), "#step-card h2"], [at(2), "#hands-result"], [at(3), "#lang-groups"], [at(4), "#eg-rows"], [at(5), "#srows"], [at(6), "#lab-cap"], [at(7), "#ready-act"], ["#new", "#drop-video"]]) {
+      await open(hash);
+      await waitFor(`!!document.querySelector(${JSON.stringify(sel)})`, 8000, hash);
+      await sleep(400);
+      const t = (await ev("document.getElementById('canvas').innerText")).replace(/Embodied AI Labs/g, "");
+      const m = t.match(/\bAI\b|the AI model|the AI provider/g);
+      if (m) hits.push(`${hash}: ${[...new Set(m)].join(", ")}`);
+    }
+    return [hits.length === 0, hits.length ? hits.join("; ") : "none on steps 1 to 7 or the upload page"];
   });
 
   await check("S6", "Nothing left this laptop, and the page threw nothing", async () => {

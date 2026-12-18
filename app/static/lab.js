@@ -111,6 +111,18 @@
   // Set when the server refuses hand or robot data (403) because it is locked.
   // The page reloads by itself once the gate opens, so the data comes in.
   let feedsLocked = false;
+  // text drawn on the canvases (labels, chart axes, 3D tags): 1.35x so it reads when the lab is shrunk
+  const TXT = 1.35;
+  // ?rec=<id>: one sample recording, read only (the robot step of Add a recording).
+  // A sample's hand tracking is public (static/samples/prebaked), so it never waits
+  // on the lesson's robot gate and never changes the demo: no consent key, no screen keys.
+  const REC = new URLSearchParams(location.search).get("rec");
+  let recInfo = null;
+  if (REC) {
+    addEventListener("keydown", (e) => {
+      if (/^[1-6]$/.test(e.key) || e.key === "PageDown" || e.key === "PageUp" || e.key === "c" || e.key === "C") e.stopImmediatePropagation();
+    }, true);
+  }
   // Screen order (nav.js): Learn is 3, this lab is 4, Worker is 5. Page Down goes
   // on to Worker, Page Up back to the lesson. The 3D views use O, P, S and H.
   document.getElementById("lab-next").addEventListener("click", () => window.MueKruNav.go(5));
@@ -122,7 +134,21 @@
   }
 
   async function load() {
-    const [h3, h2, lab, rob] = await Promise.all([
+    let base = null;
+    if (REC) {
+      recInfo = await getJSON(`/api/rec/${encodeURIComponent(REC)}`);
+      const slug = recInfo.sample && recInfo.sample.id;
+      if (!slug) {
+        $("loading").textContent = "Only the sample recordings show their robot data here. His own recording opens in the robot lab once he says yes to robots and a person has passed.";
+        return;
+      }
+      base = `/static/samples/prebaked/${encodeURIComponent(slug)}/`;
+      if (recInfo.clip_url) vid.src = recInfo.clip_url;
+    }
+    const [h3, h2, lab, rob] = await Promise.all(base ? [
+      getJSON(base + "hands3d.json").catch(() => ({ frames: [] })), getJSON(base + "hands.json").catch(() => ({ frames: [] })),
+      Promise.resolve({ steps: recInfo.steps || [], skill: recInfo.title || "" }), getJSON(base + "robot.json").catch(() => null),
+    ] : [
       getJSON("/api/hands3d").catch(() => ({ frames: [] })), getJSON("/api/hands").catch(() => ({ frames: [] })),
       getJSON("/api/labels").catch(() => null), getJSON("/api/robot").catch(() => null),
     ]);
@@ -156,6 +182,16 @@
         const h = (H3.get(f) || {})[side];
         const prev = (H3.get(f - 6) || {})[side];
         POST[side][f] = h ? Object.assign(posture(h.points, prev && prev.points), { reproj: h.reproj_px }) : null;
+      }
+    }
+    // For a steady picture: the last measured frame at or before each frame, per hand (3D and 2D).
+    for (const side of ["left", "right"]) {
+      LAST3[side] = new Int32Array(N); LAST2[side] = new Int32Array(N);
+      let a = -1, b = -1;
+      for (let f = 0; f < N; f++) {
+        if ((H3.get(f) || {})[side]) a = f;
+        if ((H2.get(f) || {})[side]) b = f;
+        LAST3[side][f] = a; LAST2[side][f] = b;
       }
     }
     computeRobot();
@@ -200,14 +236,20 @@
   // 1080 tall; body.wide switches lab.css to its wide layout.
   function fit() {
     const ar = innerWidth / Math.max(1, innerHeight);
-    const wide = ar >= 2.4;
-    const W = wide ? Math.round(Math.min(4320, 1080 * ar)) : 1920;
+    // Inside Add a recording (?rec=): fill the whole frame, no side margins, and use a canvas
+    // only a little taller than the frame so the text stays readable (scale about 0.8).
+    const wide = REC ? true : ar >= 2.4;
+    const DH = REC ? Math.round(Math.max(620, Math.min(1080, innerHeight / 0.8))) : 1080;
+    const W = wide ? Math.round(Math.min(4320, DH * ar)) : 1920;
     document.body.classList.toggle("wide", wide);
+    document.body.classList.toggle("short", DH < 1080);
+    document.body.classList.toggle("shorter", DH < 800);
     stage.style.width = W + "px";
-    scale = Math.min(innerWidth / W, innerHeight / 1080);
+    stage.style.height = DH + "px";
+    scale = Math.min(innerWidth / W, innerHeight / DH);
     stage.style.transform = `scale(${scale})`;
     stage.style.left = `${(innerWidth - W * scale) / 2}px`;
-    stage.style.top = `${(innerHeight - 1080 * scale) / 2}px`;
+    stage.style.top = `${(innerHeight - DH * scale) / 2}px`;
     for (const c of [c3d, c2d, cch]) sizeCanvas(c);
     chartsDirty = true;
   }
@@ -234,7 +276,7 @@
     document.querySelectorAll("#views button").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
     $("view-note").textContent = v === "camera"
       ? "His camera: 3D joints projected back into his video with the rig's calibration (pinhole + lens distortion). Where they sit on his hands, the 3D is right."
-      : "Raw 3D joints in metres, camera frame, no smoothing. Mesh = assumed finger widths over measured joints. Grid 1 cm / 5 cm. Axes at the wrist: x red, y green, z blue.";
+      : "Raw 3D joints in metres, camera frame, no smoothing. A hand missed for a moment keeps its last measured pose; longer gaps fade and say held. Mesh = assumed finger widths. Grid 1 cm / 5 cm. Axes: x red, y green, z blue.";
   }
   function toggleLayer(name) {
     layers[name] = !layers[name];
@@ -318,7 +360,7 @@
   }
 
   function tag(g, text, x, y, k, rgb, W) {
-    g.font = `500 ${12 * k}px ui-monospace, "SF Mono", Menlo, monospace`;
+    g.font = `500 ${12 * TXT * k}px ui-monospace, "SF Mono", Menlo, monospace`;
     const w = g.measureText(text).width;
     x = Math.max(4 * k, Math.min(x, W - w - 8 * k));
     g.fillStyle = "rgba(255, 255, 255, 0.88)";
@@ -371,28 +413,36 @@
       g.beginPath(); seg(g, pr[4], pr[8]);
       g.strokeStyle = "rgba(21, 33, 29, 0.75)"; g.lineWidth = 1 * k; g.stroke();
       g.setLineDash([]);
-      tag(g, `${(post.aperture * 100).toFixed(1)} cm`, (pr[4][0] + pr[8][0]) / 2 + 8 * k, (pr[4][1] + pr[8][1]) / 2 - 8 * k, k, null, W);
     }
     if (pr[0]) {
       const text = `${side === "left" ? "L" : "R"}  ${note || (post ? GRASPS[post.gi].toLowerCase() : "")}`;
-      tag(g, text, pr[0][0] + 14 * k, pr[0][1] + 22 * k, k, rgb, W);
+      // when the two hands meet, the second tag moves down a line instead of printing over the first
+      g.font = `500 ${12 * TXT * k}px ui-monospace, "SF Mono", Menlo, monospace`;
+      const tw = g.measureText(text).width;
+      const tx = Math.max(4 * k, Math.min(pr[0][0] + 14 * k, W - tw - 8 * k));
+      let ty = pr[0][1] + 22 * k;
+      for (let i = 0; i < 4 && TAGS3.some((r) => tx < r.x + r.w + 8 * k && r.x < tx + tw + 8 * k && Math.abs(r.y - ty) < 19 * k); i++) ty += 20 * k;
+      TAGS3.push({ x: tx, y: ty, w: tw });
+      g.globalAlpha = Math.max(0.6, alpha);
+      tag(g, text, tx, ty, k, rgb, W);
+      g.globalAlpha = 1;
     }
   }
 
   function drawTrails(g, P, frame, k) {
     for (const side of ["left", "right"]) {
       for (const tip of [4, 8]) {
-        let prev = null;
+        let prev = null, prevF = -99;
         for (let f = frame - 30; f <= frame; f++) {
           const h = (H3.get(f) || {})[side];
-          if (!h) { prev = null; continue; }
+          if (!h) continue;
           const p = P.space === "world" ? wp(h.points[tip]) : h.points[tip];
-          if (prev && len(sub(p, prev)) < 0.03) {
+          if (prev && f - prevF <= HOLD && len(sub(p, prev)) < 0.03) {
             g.beginPath(); seg(g, P.proj(prev), P.proj(p));
             g.strokeStyle = rgba(SIDE[side], (0.55 * (30 - (frame - f))) / 30);
             g.lineWidth = 1.4 * k; g.stroke();
           }
-          prev = p;
+          prev = p; prevF = f;
         }
       }
     }
@@ -406,23 +456,58 @@
     return null;
   }
 
+  // ---------------------------------------------------------------- steady display (no flicker)
+  // A hand that drops out for a moment keeps its last measured pose on screen, so the picture does
+  // not blink. Nothing is made up: what is drawn is always a real measurement, only held. Short gaps
+  // (0.4 s) hold at full strength; longer ones fade to a faint ghost marked "held from", which stays
+  // put until the next measurement. The data, the charts and the download are not changed.
+  const HOLD = 12, FADE = 24, GHOST = 0.3, HOLD2D = 8;
+  const LAST3 = { left: null, right: null }, LAST2 = { left: null, right: null };
+  const TAGS3 = []; // wrist tags drawn in this 3D frame, so two never print on top of each other
+  function shownHand(side, frame) {
+    const at = LAST3[side] ? LAST3[side][frame] : -1;
+    if (at == null || at < 0) return null;
+    const h = (H3.get(at) || {})[side];
+    if (!h) return null;
+    const back = frame - at;
+    const alpha = back <= HOLD ? 1 : Math.max(GHOST, 1 - ((1 - GHOST) * (back - HOLD)) / FADE);
+    return { h, post: POST[side][at], at, back, alpha };
+  }
+  // The grasp name changes only when the new one lasts 4 frames, so one noisy frame does not flash it.
+  const GSTATE = { left: { gi: null, cand: null, n: 0, f: -99 }, right: { gi: null, cand: null, n: 0, f: -99 } };
+  function steadyGrasp(side, frame, gi) {
+    const s = GSTATE[side];
+    if (gi == null) return s.gi;
+    if (s.gi == null || frame < s.f || frame - s.f > 3) { Object.assign(s, { gi, cand: null, n: 0, f: frame }); return gi; }
+    if (frame !== s.f) {
+      s.f = frame;
+      if (gi === s.gi) { s.cand = null; s.n = 0; }
+      else if (gi === s.cand) { if (++s.n >= 4) Object.assign(s, { gi, cand: null, n: 0 }); }
+      else { s.cand = gi; s.n = 1; }
+    }
+    return s.gi;
+  }
+
   function draw3D(frame) {
     sizeCanvas(c3d);
     const W = c3d.width, H = c3d.height, k = unit(c3d);
     const g = g3;
+    TAGS3.length = 0;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.fillStyle = "#f4f5f2"; g.fillRect(0, 0, W, H);
     const now = H3.get(frame) || {};
     // ease the orbit toward its goal
     if (view !== "camera") for (const key of ["yaw", "elev", "dist"]) cam[key] += (goal[key] - cam[key]) * 0.18;
-    // where to look
-    const present = ["left", "right"].map((s) => now[s]).filter(Boolean);
+    // where to look: the hands as shown (a held hand counts while it is strong), so the view does not
+    // swing away and back each time a hand drops out for a moment; with no hand in view it stays put
+    const vis = { left: shownHand("left", frame), right: shownHand("right", frame) };
+    const present = ["left", "right"].map((s) => vis[s]).filter((v) => v && v.alpha > 0.6).map((v) => v.h);
     let want = [centre[0], -centre[1], Math.max(0.02, (gridZ - centre[2]) * 0.7)];
     if (layers.follow && present.length) {
       const m = mul(present.reduce((a, h) => add(a, wp(h.points[9])), [0, 0, 0]), 1 / present.length);
       want = [m[0], m[1], Math.max(0.02, m[2] * 0.7)];
-    }
-    target = target ? add(target, mul(sub(want, target), 0.08)) : want;
+    } else if (layers.follow && target) want = target;
+    target = target ? add(target, mul(sub(want, target), 0.06)) : want;
 
     let P;
     if (view === "camera") {
@@ -436,10 +521,11 @@
     }
     if (layers.trails) drawTrails(g, P, frame, k);
     for (const side of ["left", "right"]) {
-      const h = now[side];
-      if (h) { drawHand(g, P, side, h.points, POST[side][frame], k, W, 1); continue; }
-      const last = lastMeasured(side, frame, 15);
-      if (last) drawHand(g, P, side, last.h.points, null, k, W, 0.22, `not measured, last seen ${last.back} f ago`);
+      const v = vis[side];
+      if (!v) continue;
+      const gi = v.post ? steadyGrasp(side, frame, v.post.gi) : null;
+      const note = v.back > HOLD ? `held from ${mmss(v.at / fps)}` : gi != null ? GRASPS[gi].toLowerCase() : "";
+      drawHand(g, P, side, v.h.points, v.alpha > 0.6 ? v.post : null, k, W, v.alpha, note);
     }
   }
 
@@ -449,9 +535,10 @@
     const W = c2d.width, H = c2d.height, k = unit(c2d);
     g2.setTransform(1, 0, 0, 1, 0, 0);
     g2.clearRect(0, 0, W, H);
-    const o = H2.get(frame) || {};
     for (const side of ["left", "right"]) {
-      const h = o[side];
+      const at = LAST2[side] ? LAST2[side][frame] : -1;
+      if (at == null || at < 0 || frame - at > HOLD2D) continue;
+      const h = (H2.get(at) || {})[side];
       if (!h) continue;
       const pts = h.points.map(([x, y]) => [x * W, y * H]);
       g2.beginPath();
@@ -463,16 +550,27 @@
   }
 
   // ---------------------------------------------------------------- hand cards
+  const cardKey = { left: "", right: "" };
   function handCard(side, frame) {
     const box = $(`hand-${side}`);
-    box.className = `hand ${side}`;
-    const post = POST[side][frame];
     const title = side === "left" ? "Left hand" : "Right hand";
-    if (!post) {
-      const last = lastMeasured(side, frame, 600);
-      box.innerHTML = `<h3>${title}<small>not measured</small></h3><div class="none">${last ? `Not measured in this frame. Last measured ${last.back} frames ago.` : "Not measured in this frame."} Nothing is filled in.</div>`;
+    const v = shownHand(side, frame);
+    if (!v || v.back > HOLD) {
+      const key = `none|${v ? v.at : -1}`;
+      if (cardKey[side] === key) return;
+      cardKey[side] = key;
+      box.className = `hand ${side}`;
+      box.innerHTML = `<h3>${title}<small>not measured</small></h3><div class="none">${v ? `Not seen in 3D since ${mmss(v.at / fps)}.` : "Not seen in 3D yet."} Nothing is filled in.</div>`;
       return;
     }
+    // While playing, the numbers change at most 5 times a second so they can be read, and a short
+    // gap keeps the last measured values instead of blinking to "not measured".
+    const key = `on|${vid.paused ? v.at : Math.floor(v.at / 6)}`;
+    if (cardKey[side] === key) return;
+    cardKey[side] = key;
+    box.className = `hand ${side}`;
+    const post = v.post;
+    const gi = steadyGrasp(side, frame, post.gi);
     const f1 = (v) => (v * 100).toFixed(1);
     const rows = FINGERS.map((fg, i) => {
       const fl = post.flex[i];
@@ -480,12 +578,12 @@
     }).join("");
     box.innerHTML = `
       <h3>${title}<small>${post.reproj != null ? post.reproj.toFixed(1) + " px error" : ""}</small></h3>
-      <div class="grasp" style="color:${rgba(GRASP_RGB[post.gi].map((v) => v * 0.8))}">${GRASPS[post.gi]}</div>
+      <div class="grasp" style="color:${rgba(GRASP_RGB[gi].map((c) => c * 0.8))}">${GRASPS[gi]}</div>
       <div class="kv">
         <span>thumb-index</span><span>${f1(post.aperture)} cm</span>
         <span>thumb-pinky</span><span>${f1(post.span)} cm</span>
         <span>wrist xyz</span><span class="wide">${post.wrist.map(f1).join("  ")} cm</span>
-        <span>wrist speed</span><span class="wide">${post.speed == null ? "-" : post.speed.toFixed(0) + " cm/s over 0.2 s"}</span>
+        <span>wrist speed</span><span class="wide" title="over 0.2 s">${post.speed == null ? "-" : post.speed.toFixed(0) + " cm/s"}</span>
       </div>
       <table><tr><th></th><th>MCP</th><th>PIP</th><th>DIP</th><th>sum</th></tr>${rows}</table>`;
   }
@@ -494,29 +592,33 @@
   function stepLine(t) {
     const s = stepAt(t);
     const box = $("step");
+    const sid = s ? String(s.id) : "";
+    if (box.dataset.sid === sid) return;
+    box.dataset.sid = sid;
     if (!s) { box.textContent = ""; return; }
     box.innerHTML = "";
-    const b = document.createElement("b"); b.textContent = `Step ${s.id}  ${mmss(s.start)} to ${mmss(s.end)}`;
+    const b = document.createElement("b"); b.textContent = `Step ${s.id}`;
+    const tm = document.createElement("span"); tm.className = "tm"; tm.textContent = `${mmss(s.start)} to ${mmss(s.end)}`;
     const th = document.createElement("span"); th.className = "th"; th.lang = "th"; th.textContent = s.th || "";
     const en = document.createElement("span"); en.className = "en"; en.textContent = s.en || "";
-    box.append(b, th, en);
+    box.append(b, tm, th, en);
   }
 
   // ---------------------------------------------------------------- charts
   let chartsDirty = true;
   let chartsImg = null;
-  const GUTTER = 118;
+  const GUTTER = 186;
   function chartLayout(k, H) {
     const lanes = [];
     let y = 22 * k;
     const lane = (name, h, gap = 6) => { lanes.push({ name, y, h: h * k }); y += (h + gap) * k; };
     lane("steps", 20);
-    lane("graspL", 11, 2);
-    lane("graspR", 11, 8);
-    const rest = (H - y) / k - 6;
-    lane("aperture", Math.round(rest * 0.42), 8);
-    lane("speed", Math.round(rest * 0.33), 8);
-    lane("error", Math.round(rest * 0.25) - 16, 0);
+    lane("graspL", 14, 3);
+    lane("graspR", 14, 10);
+    const rest = (H - y) / k - 30;
+    lane("aperture", Math.round(rest * 0.4), 14);
+    lane("speed", Math.round(rest * 0.33), 14);
+    lane("error", Math.round(rest * 0.27), 0);
     return Object.fromEntries(lanes.map((l) => [l.name, l]));
   }
   function xOf(frame, k, W) { const x0 = GUTTER * k, w = W - x0 - 14 * k; return x0 + (w * frame) / Math.max(1, N - 1); }
@@ -530,18 +632,18 @@
     const g = off.getContext("2d");
     const L = chartLayout(k, H);
     const x0 = GUTTER * k, x1 = W - 14 * k;
-    const mono = (sz, wt = 400) => `${wt} ${sz * k}px ui-monospace, "SF Mono", Menlo, monospace`;
+    const mono = (sz, wt = 400) => `${wt} ${sz * TXT * k}px ui-monospace, "SF Mono", Menlo, monospace`;
     // time axis
-    g.font = mono(10.5); g.fillStyle = "rgba(21, 33, 29, 0.5)"; g.textAlign = "center";
+    g.font = mono(11); g.fillStyle = "rgba(21, 33, 29, 0.55)"; g.textAlign = "center";
     for (let s = 0; s <= duration + 0.01; s += 5) {
       const x = xOf(s * fps, k, W);
       g.fillText(`${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`, x, 14 * k);
       g.fillStyle = "rgba(21, 33, 29, 0.06)"; g.fillRect(x, 18 * k, 1 * k, H - 22 * k); g.fillStyle = "rgba(21, 33, 29, 0.5)";
     }
     const label = (text, lane, sub) => {
-      g.textAlign = "left"; g.font = mono(11, 500); g.fillStyle = "rgba(21, 33, 29, 0.75)";
-      g.fillText(text, 12 * k, lane.y + Math.min(lane.h, 14 * k) - 2 * k);
-      if (sub) { g.font = mono(9.5); g.fillStyle = "rgba(21, 33, 29, 0.45)"; g.fillText(sub, 12 * k, lane.y + 26 * k); }
+      g.textAlign = "left"; g.font = mono(11.5, 600); g.fillStyle = "rgba(21, 33, 29, 0.8)";
+      g.fillText(text, 12 * k, lane.y + 15 * k);
+      if (sub && lane.h >= 36 * k) { g.font = mono(10.5); g.fillStyle = "rgba(21, 33, 29, 0.55)"; g.fillText(sub, 12 * k, lane.y + 31 * k); }
     };
     // steps
     label("steps", L.steps);
@@ -552,8 +654,11 @@
       if (b - a > 14 * k) g.fillText(String(s.id), (a + b) / 2, L.steps.y + L.steps.h - 6 * k);
     }
     // grasp strips
-    for (const [side, lane, name] of [["left", L.graspL, "grasp L"], ["right", L.graspR, "grasp R"]]) {
-      label(name, lane);
+    g.textAlign = "left"; g.font = mono(11.5, 600); g.fillStyle = "rgba(21, 33, 29, 0.8)";
+    g.fillText("grasp", 12 * k, L.graspL.y + 22 * k);
+    for (const [side, lane, name] of [["left", L.graspL, "L"], ["right", L.graspR, "R"]]) {
+      g.textAlign = "right"; g.font = mono(10, 700); g.fillStyle = rgba(SIDE[side], 0.95);
+      g.fillText(name, x0 - 8 * k, lane.y + lane.h - 2 * k);
       for (let f = 0; f < N; f++) {
         const p = POST[side][f];
         const a = xOf(f, k, W), b = xOf(f + 1, k, W);
@@ -566,11 +671,13 @@
       label(name, lane, unitText);
       g.strokeStyle = "rgba(21, 33, 29, 0.10)"; g.lineWidth = 1 * k;
       g.strokeRect(x0, lane.y, x1 - x0, lane.h);
-      g.font = mono(9.5); g.fillStyle = "rgba(21, 33, 29, 0.45)"; g.textAlign = "right";
-      for (const t of ticks) {
+      g.font = mono(10.5); g.fillStyle = "rgba(21, 33, 29, 0.55)"; g.textAlign = "right";
+      const tks = lane.h >= 72 * k ? ticks : [ticks[0], ticks[ticks.length - 1]];
+      for (const t of tks) {
         const y = lane.y + lane.h - (lane.h * t) / maxV;
-        g.fillText(String(t), x0 - 6 * k, y + 3 * k);
-        g.fillStyle = "rgba(21, 33, 29, 0.05)"; g.fillRect(x0, y, x1 - x0, 1 * k); g.fillStyle = "rgba(21, 33, 29, 0.45)";
+        // each number stays inside its own row, so rows never print over each other
+        g.fillText(String(t), x0 - 8 * k, Math.min(lane.y + lane.h - 1 * k, Math.max(lane.y + 13 * k, y + 5 * k)));
+        g.fillStyle = "rgba(21, 33, 29, 0.05)"; g.fillRect(x0, y, x1 - x0, 1 * k); g.fillStyle = "rgba(21, 33, 29, 0.55)";
       }
       if (limit != null) {
         const y = lane.y + lane.h - (lane.h * limit) / maxV;
@@ -613,7 +720,7 @@
     if (s) {
       const a = xOf(s.start * fps, k, W), b = xOf(s.end * fps, k, W);
       gc.fillStyle = "rgba(15, 74, 58, 0.85)"; gc.fillRect(a + 1 * k, L.steps.y, b - a - 2 * k, L.steps.h);
-      gc.fillStyle = "#fff"; gc.font = `600 ${10.5 * k}px ui-monospace, Menlo, monospace`; gc.textAlign = "center";
+      gc.fillStyle = "#fff"; gc.font = `600 ${10.5 * TXT * k}px ui-monospace, Menlo, monospace`; gc.textAlign = "center";
       let txt = String(s.id);
       const ep = mode === "robot" ? episodeAt(frame) : null;
       if (ep && b - a > 90 * k) txt = `${ep.index + 1}  ${ep.ready ? "ready" : "review"}`;
@@ -701,26 +808,40 @@
     $("dl").textContent = m === "robot" ? "Download this episode" : "Download this frame";
     $("vcap").textContent = m === "robot" ? "Observation: his camera, left eye" : "His camera, left eye, 2D points";
     chartsDirty = true;
+    cardKey.left = cardKey.right = ""; rlKey.left = rlKey.right = rlKey.ep = "";
     lastFrame = -1;
     writeSummary();
   }
 
+  const rlKey = { left: "", right: "", ep: "" };
   function robotCards(frame) {
     for (const side of ["left", "right"]) {
       const box = $(`rl-${side}`);
-      const q = RT[side][frame];
+      // a short gap keeps the last command (as a robot controller would); a longer one says so, once
+      const at = LAST3[side] ? LAST3[side][frame] : -1;
+      const use = at != null && at >= 0 && frame - at <= HOLD ? at : -1;
+      const q = use >= 0 ? RT[side][use] : null;
       const title = side === "left" ? "Left robot hand" : "Right robot hand";
       if (!q) {
-        box.innerHTML = `<h3 class="${side}">${title}<small>no command</small></h3><div class="none">Hand not measured in this frame, so no command is sent. Nothing is filled in.</div>`;
+        const nk = `none|${at}`;
+        if (rlKey[side] === nk) continue;
+        rlKey[side] = nk;
+        box.innerHTML = `<h3 class="${side}">${title}<small>no command</small></h3><div class="none">${at != null && at >= 0 ? `No command since ${mmss(at / fps)}: the hand was not measured.` : "No command yet: the hand was not measured."} Nothing is filled in.</div>`;
         continue;
       }
+      const ok = `on|${vid.paused ? use : Math.floor(use / 6)}`;
+      if (rlKey[side] === ok) continue;
+      rlKey[side] = ok;
       const rows = DOF.map((name, i) => `<div class="dof"><span>${name}</span><i><b style="width:${(q[i] * 100).toFixed(1)}%"></b></i><em>${q[i].toFixed(2)}</em></div>`).join("");
-      const p = POST[side][frame];
+      const p = POST[side][use];
       box.innerHTML = `<h3 class="${side}">${title}<small>6-DoF, 0 open to 1 closed</small></h3>${rows}
         <div class="dof-foot"><span>gripper equivalent</span><em>${clamp01(1 - p.aperture / 0.09).toFixed(2)}</em></div>`;
     }
     const e = episodeAt(frame);
     const box = $("episode");
+    const ek = e ? `e${e.index}` : "none";
+    if (rlKey.ep === ek) return;
+    rlKey.ep = ek;
     if (!e) { box.innerHTML = `<div class="none">No lesson step at this time.</div>`; return; }
     const pct = (v) => `${Math.round(v * 100)}%`;
     const cell = (sd) => {
@@ -744,7 +865,7 @@
     const off = document.createElement("canvas");
     off.width = W; off.height = H;
     const g = off.getContext("2d");
-    const mono = (sz, wt = 400) => `${wt} ${sz * k}px ui-monospace, "SF Mono", Menlo, monospace`;
+    const mono = (sz, wt = 400) => `${wt} ${sz * TXT * k}px ui-monospace, "SF Mono", Menlo, monospace`;
     const x0 = GUTTER * k, x1 = W - 14 * k;
     let y = 22 * k;
     const L = {};
@@ -794,8 +915,10 @@
     for (const [side, ln] of [["left", L.hmL], ["right", L.hmR]]) {
       const rgb = SIDE[side];
       const rh = ln.h / 6;
+      const named = rh / k >= 15;
+      if (!named) label(`${side === "left" ? "Left" : "Right"} joints`, ln.y + ln.h / 2 + 5 * k, 10.5, 600, 0.75);
       DOF.forEach((name, r) => {
-        label(`${side === "left" ? "L" : "R"} ${name}`, ln.y + rh * r + rh * 0.78, 9.5, 400, 0.6);
+        if (named) label(`${side === "left" ? "L" : "R"} ${name}`, ln.y + rh * r + rh * 0.78, Math.min(10, (0.8 * rh) / k / TXT), 400, 0.65);
         for (let f = 0; f < N; f++) {
           const q = RT[side][f];
           const a = xOf(f, k, W), b = xOf(f + 1, k, W);
@@ -1040,10 +1163,22 @@
       const cv = document.getElementById(id);
       if (cv && cv.width) cv.getContext("2d").clearRect(0, 0, cv.width, cv.height);
     }
+    cardKey.left = cardKey.right = ""; rlKey.left = rlKey.right = rlKey.ep = "";
+    const st = document.getElementById("step"); if (st) delete st.dataset.sid;
     lastFrame = -1;
   }
 
   async function pollGate() {
+    if (REC) {
+      robotOpen = true;
+      $("locked").hidden = true;
+      $("sim-tag").hidden = true;
+      const gs = $("gate-state");
+      gs.textContent = recInfo && !recInfo.sample ? "Not a sample" : "Sample recording";
+      gs.title = "A sample: its hand tracking is public, so nothing here waits on the lesson's robot gate";
+      gs.className = "gate open";
+      return;
+    }
     try {
       const s = await getJSON("/api/state");
       checkData(s);

@@ -41,10 +41,10 @@ ID_RE = re.compile(r"^(original|r-\d{8}-\d{6}-[0-9a-f]{4})$")
 VIDEO_EXTS = (".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi")
 CONSENT_KEYS = ("people", "ai", "robots", "face")
 ANSWERS = ("yes", "no", "unasked")
-CONSENT_NAMES = {"people": "Teach people", "ai": "AI drafting", "robots": "Robot labs", "face": "Name and face"}
+CONSENT_NAMES = {"people": "Teach people", "ai": "Outside service", "robots": "Robot labs", "face": "Name and face"}
 ANSWER_NAMES = {"yes": "yes", "no": "no", "unasked": "not asked"}
 JOB_NAMES = {"preview": "the preview", "clip": "the cut", "hands": "hand tracking",
-             "draft": "the AI draft", "reaction": "his reaction video", "thanks": "the thank you clip"}
+             "draft": "writing the steps", "reaction": "his reaction video", "thanks": "the thank you clip"}
 
 # The active recording's own files. Switching moves exactly these.
 DATA_FILES = ("labels.json", "labels.ai.json", "hands.json", "hands_right.json", "hands3d.json",
@@ -287,8 +287,11 @@ def rec_voice(rid: str, query: dict) -> Path:
         raise err(503, f"Could not make the {S.LANG_NAMES[lang]} voice clip")
 
 
-def hands_outline_gate() -> dict:
-    """Whether hand points may be drawn now: the robot gate, the same one /api/hands follows."""
+def hands_outline_gate(rec: dict | None = None) -> dict:
+    """Whether hand points may be drawn now: the robot gate, the same one /api/hands follows.
+    A public sample is open: its hand tracking ships with the sample (static/samples)."""
+    if rec is not None and prebaked(rec):
+        return {"open": True, "why": ""}
     with S.LOCK:
         labels = S.load_labels()
         is_open, reason, _ = S.robot_open(S.load_state(labels), labels, S.load_passes(), S.load_saved_run())
@@ -562,20 +565,26 @@ def view(rid: str) -> dict:
             elif preview.is_file():
                 source_url = media_url(preview)
 
+        # Simulated rehearsal only (--simulated and up), only for a public sample video kept whole, and
+        # only while no real answers are recorded: his consent and the two checks count as met so the
+        # flow can be shown end to end. Nothing is written: no answers, no "signed", no checks. The pages
+        # mark it "Simulated consent". Live mode never does this, and real answers are never overridden.
+        sim = bool(getattr(S, "SIMULATED", False)) and rid != ORIGINAL and not ok and prebaked(rec) is not None
         why = []
         if rid != ORIGINAL:
             if not clip.is_file():
                 why.append("Cut the clip")
             if not steps:
                 why.append("Write or draft the steps")
-            if not ok:
-                why.append("Finish his consent answers")
-            elif rec["consent"]["people"] != "yes":
-                why.append("He has not agreed to teach people with it")
-            if not owned:
-                why.append("Confirm we own this recording")
-            if not no_private:
-                why.append("Check there are no faces, screens, logos or documents in view")
+            if not sim:
+                if not ok:
+                    why.append("Finish his consent answers")
+                elif rec["consent"]["people"] != "yes":
+                    why.append("He has not agreed to teach people with it")
+                if not owned:
+                    why.append("Confirm we own this recording")
+                if not no_private:
+                    why.append("Check there are no faces, screens, logos or documents in view")
         if busy:
             why.append(f"Wait for {JOB_NAMES.get(job.get('kind'), 'the current job')} to finish")
         if rid == aid:
@@ -586,8 +595,10 @@ def view(rid: str) -> dict:
         cost = round((frames * TOKENS_PER_FRAME + 800) * PRICE_IN / 1e6 + 0.10, 2) if frames else 0.0
         if not clip.is_file():
             draft_why = "Cut the clip first"
+        elif pre:  # a sample's saved steps load from this laptop: nothing is sent anywhere
+            draft_why = "Wait for the current job to finish" if busy else ""
         elif rec["consent"]["ai"] != "yes":
-            draft_why = "He has not agreed to an AI service working on his video"
+            draft_why = "He has not agreed to an outside service working on his video"
         elif not owned:
             draft_why = "Confirm we own this recording first"
         elif duration and duration > CLIP_MAX_S + 0.5 and not pre:
@@ -644,7 +655,7 @@ def view(rid: str) -> dict:
                           "waiting": [c for c in (chosen or []) if c not in lesson_codes]},
             "hands": hands,
             "has_3d": data_path(rid, "hands3d.json", aid).is_file(),
-            "outline": hands_outline_gate(),  # may the Hands step draw his hands: {"open", "why"}
+            "outline": hands_outline_gate(rec),  # may the Hands step draw his hands: {"open", "why"}
             "job": ({k: v for k, v in job.items() if k != "epoch"} if isinstance(job, dict) else None),
             "ready": {
                 "clip": clip.is_file(), "steps": bool(steps),
@@ -652,7 +663,7 @@ def view(rid: str) -> dict:
                 "steps_total": len(steps), "hands": bool(hands and hands["frames_with_hands"] > 0), "consent": ok,
                 "languages": rid == ORIGINAL or bool(chosen),
                 "owned": owned, "no_private": no_private,
-                "can_activate": rid != aid and not why, "why_not": why,
+                "can_activate": rid != aid and not why, "why_not": why, "simulated": sim,
             },
             "draft": {"allowed": not draft_why, "why_not": draft_why, "frames": frames, "cost_usd": cost,
                       "saved": bool(pre)},
@@ -865,9 +876,9 @@ def job_clip(rid: str, start: float, end: float, stereo_left: bool, progress) ->
         except Exception:
             pass  # the Hands step can still load them
         try:
-            # Same rule as the Transcribe button: only once his consent allows it, and
-            # never over steps a person already has.
-            if view(rid)["draft"]["allowed"] and not (read_labels(rid) or {}).get("steps"):
+            # A sample's saved steps ship with the sample and load from this laptop (nothing
+            # is sent), so they come in at once like its hands. Never over a person's steps.
+            if not (read_labels(rid) or {}).get("steps"):
                 saved_draft(rid, pre)
                 got.append("steps, captions and voices")
         except Exception:
@@ -977,8 +988,24 @@ def saved_draft(rid: str, pre: Path) -> str:
     else:
         k = sum(1 for code in S.LANGS if code != "en" and all(S.step_text(x, code) for x in saved["steps"]))
         langs = f"in English and {k} more languages"
-    return (f"Saved AI draft for this sample: {n} steps, {langs}.{spoken} "
+    return (f"Saved steps for this sample: {n} steps, {langs}.{spoken} "
             "Nothing was sent. A person must check every step.")
+
+
+def fill_sample(rid: str) -> None:
+    """A sample added before its saved steps loaded at once gets them now: steps, captions and
+    voices, the same as at clip time. Only when it has a clip and no steps; nothing is sent."""
+    try:
+        rec = load_rec(rid)
+        pre = prebaked(rec)
+        if not pre or not media_path(rid, "clip.mp4").is_file() or (read_labels(rid) or {}).get("steps"):
+            return
+        job = rec.get("job")
+        if isinstance(job, dict) and job.get("state") == "running":
+            return
+        saved_draft(rid, pre)
+    except Exception:
+        pass  # the Transcribe step can still load them
 
 
 def job_draft(rid: str, progress) -> str:
@@ -995,7 +1022,13 @@ def job_draft(rid: str, progress) -> str:
     picked = lang_choice(rec)
     if picked:  # draft straight into the languages picked on the step before
         env["MUEKRU_LABEL_LANGS"] = ",".join(c for c in picked if c != "en")
-    run_script(cmd, progress, "Sending pictures to the AI model", env=env)
+    try:
+        run_script(cmd, progress, "Sending pictures to the outside service", env=env)
+    except JobError as e:  # the page names no outside service; the server log keeps the full error
+        msg = str(e)
+        if "API access" in msg:
+            msg = "No access to the outside service on this laptop. Sign it in first, or add the steps by hand."
+        raise JobError(msg.replace("The AI model declined", "The outside service declined").replace("the AI model", "the outside service")) from None
     with S.LOCK:
         rec_now = load_rec(rid)
         apply_consent(rid, rec_now)  # his answers stay exactly as recorded
@@ -1007,7 +1040,7 @@ def job_draft(rid: str, progress) -> str:
             S.act_reset({})
             S.start_voice_warm()
     n = len((read_labels(rid) or {}).get("steps") or [])
-    return f"AI drafted {n} steps. A person must check every step."
+    return f"Drafted {n} steps. A person must check every step."
 
 
 def transcode_with_audio(src: Path, out: Path, progress, label: str) -> None:
@@ -1331,7 +1364,7 @@ def post_draft(rid: str, body: dict) -> dict:
     if not d["allowed"]:
         raise err(403, d["why_not"])
     if not d.get("saved") and body.get("confirm") is not True:
-        raise err(403, "Tick that he agreed in writing to sending pictures to an AI service")
+        raise err(403, "Tick that he agreed in writing to sending pictures to an outside service")
     start_job(rid, "draft", lambda progress: job_draft(rid, progress))
     return view(rid)
 
@@ -1450,6 +1483,7 @@ def route(handler, method: str, path: str, query: dict):
             return list_view()
         rid = check_id(parts[0])
         if len(parts) == 1:
+            fill_sample(rid)
             return view(rid)
         if parts[1:] == ["hands"]:
             # a summary only; hand coordinates are robot data, behind the robot gate
@@ -1460,7 +1494,7 @@ def route(handler, method: str, path: str, query: dict):
         if parts[1:] == ["hands", "outline"]:
             # Hand points are robot data: for every recording, the one in the lesson or one
             # still being added, they follow the robot gate exactly like /api/hands.
-            g = hands_outline_gate()
+            g = hands_outline_gate(load_rec(rid))
             if not g["open"]:
                 raise err(403, g["why"])
             return hands_outline(data_path(rid, "hands.json"))

@@ -1787,7 +1787,7 @@ class RecordingTests(unittest.TestCase):
         self.put(srv, f"/api/rec/{rid}", body)
         st, d = srv.post(f"/api/rec/{rid}/draft", {"confirm": True})
         self.assertEqual(st, 403)
-        self.assertIn("AI service", d["error"])
+        self.assertIn("outside service", d["error"])
         self.put(srv, f"/api/rec/{rid}", {"consent": {"ai": "yes"}, "checks": {"owned": False}})
         st, d = srv.post(f"/api/rec/{rid}/draft", {"confirm": True})
         self.assertEqual(st, 403)
@@ -1796,7 +1796,7 @@ class RecordingTests(unittest.TestCase):
         self.assertEqual(st, 200, d)
         rec = self.wait_job(srv, rid)
         self.assertEqual(rec["job"]["state"], "failed")
-        self.assertIn("No AI API access", rec["job"]["message"])
+        self.assertIn("No access to the outside service", rec["job"]["message"])
         self.assertEqual(rec["steps"], [])
 
     def test_rec_reaction_needs_face_consent_and_thanks_needs_the_learner(self):
@@ -1893,6 +1893,94 @@ class RecordingTests(unittest.TestCase):
             f = STATIC / ("onboard.html" if path == "/onboard" else "lab.html")
             if f.is_file():
                 self.assertEqual(srv.get(path)[0], 200, path)
+
+
+class SimulatedSampleTests(unittest.TestCase):
+    """Simulated mode only: a public sample reaches Ready marked simulated, and nothing is written as his answers."""
+
+    def start(self, **kw):
+        srv = Server(kw.pop("labels", make_labels(robot=False, confirmed=False, lesson=False)), **kw)
+
+        def stop():
+            err = srv.close()
+            self.assertNotIn("Traceback", err)
+        self.addCleanup(stop)
+        return srv
+
+    def rec(self, srv, rid):
+        status, raw, _ = srv.get(f"/api/rec/{rid}")
+        self.assertEqual(status, 200, raw)
+        return json.loads(raw)
+
+    def settle(self, srv, rid, timeout=180):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            rec = self.rec(srv, rid)
+            if not rec["job"] or rec["job"]["state"] != "running":
+                return rec
+            time.sleep(0.2)
+        self.fail(f"job for {rid} did not finish")
+
+    def upload(self, srv, path, name):
+        req = urllib.request.Request(srv.url(f"/api/rec/upload?name={name}"), data=Path(path).read_bytes(), method="POST",
+                                     headers={"Content-Type": "application/octet-stream"})
+        with urllib.request.urlopen(req, timeout=120) as r:
+            return self.settle(srv, json.loads(r.read())["id"])
+
+    def sample(self, srv):
+        rec = self.upload(srv, ROOT / "app/static/samples/sequin-embroidery.mp4", "sequin-embroidery.mp4")
+        self.assertTrue(rec.get("sample"), "the upload is recognised as a sample")
+        rid = rec["id"]
+        status, d = srv.post(f"/api/rec/{rid}/clip", {"start": 0, "end": rec["upload"]["duration_s"], "stereo_left": False})
+        self.assertEqual(status, 200, d)
+        self.settle(srv, rid)
+        status, d = srv.post(f"/api/rec/{rid}/draft", {"confirm": True})
+        self.assertEqual(status, 200, d)
+        rec = self.settle(srv, rid)
+        self.assertGreater(rec["ready"]["steps_total"], 0, "the sample's saved steps load")
+        return rec
+
+    def test_live_mode_sample_lists_every_blocker(self):
+        srv = self.start()
+        rec = self.sample(srv)
+        rd = rec["ready"]
+        self.assertFalse(rd["simulated"])
+        self.assertFalse(rd["can_activate"])
+        for w in ("Finish his consent answers", "Confirm we own this recording",
+                  "Check there are no faces, screens, logos or documents in view"):
+            self.assertIn(w, rd["why_not"])
+
+    def test_simulated_sample_reaches_ready_and_nothing_is_written(self):
+        srv = self.start(simulated=True)
+        rec = self.sample(srv)
+        rid, rd = rec["id"], rec["ready"]
+        self.assertTrue(rd["simulated"])
+        self.assertTrue(rd["can_activate"], rd["why_not"])
+        self.assertEqual(rd["why_not"], [])
+        self.assertFalse(rec["consent_confirmed"])
+        self.assertFalse(rd["consent"])
+        self.assertFalse(rec["checks"]["owned"] is True or rec["checks"]["no_private"] is True)
+        saved = json.loads((srv.data / "recordings" / rid / "recording.json").read_text())
+        self.assertTrue(all(v not in ("yes", "no") for v in saved["consent"].values()), saved["consent"])
+        self.assertIsNot(saved["worker"].get("signed"), True)
+        self.assertFalse((saved["worker"].get("collected_by") or "").strip())
+        self.assertIsNot(saved["checks"]["owned"], True)
+        self.assertIsNot(saved["checks"]["no_private"], True)
+        labels = json.loads((srv.data / "recordings" / rid / "labels.json").read_text())
+        self.assertFalse(any(s.get("reviewed") for s in labels["steps"]), "no step is marked checked by a person")
+        status, d = srv.post(f"/api/rec/{rid}/activate", {})
+        self.assertEqual(status, 200, d)
+        self.assertTrue(self.rec(srv, rid)["active"])
+
+    def test_simulated_never_covers_an_upload_that_is_not_a_sample(self):
+        srv = self.start(simulated=True)
+        vids = Path(tempfile.mkdtemp(prefix="muekru_simvid_"))
+        self.addCleanup(shutil.rmtree, vids, True)
+        make_video(vids / "plain.mp4")
+        rec = self.upload(srv, vids / "plain.mp4", "plain.mp4")
+        self.assertFalse(rec.get("sample"))
+        self.assertFalse(rec["ready"]["simulated"])
+        self.assertIn("Finish his consent answers", rec["ready"]["why_not"])
 
 
 class DevicesTests(unittest.TestCase):

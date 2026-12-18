@@ -129,23 +129,22 @@ const page = async (w, h, label, hash, ready) => {
   console.log(`${ok ? "OK  " : "FAIL"} ${w}x${h} ${label.padEnd(22)} scroll ${m.pageScroll}px, wide ${m.wide}px, under bar ${m.nBelow}${m.below.length ? " " + m.below.join(" | ") : ""}${m.right.length ? "; off right " + m.right.join(" | ") : ""}${m.boxes.length ? "; inner scroll " + m.boxes.join(", ") : ""}  (text ${m.base.toFixed(1)}px, zoom ${m.zoom})`);
 };
 
-const STEPS = ["Video", "Consent", "Hands", "Languages", "Transcribe", "Check", "Review", "Ready"];
+const STEPS = ["Video", "Consent and hands", "Languages", "MueKru engine", "Lesson", "Robot lab", "Ready"];
 const READY = {
   1: "!!document.querySelector('.v-player video')",
-  2: "!!document.getElementById('c-status')",
-  3: "!!document.getElementById('btn-hands')",
-  4: "document.querySelectorAll('#lang-groups .lang-opt').length >= 15",
-  5: "!!document.getElementById('btn-draft')",
-  6: "!!document.getElementById('srows')",
-  7: "!!document.getElementById('review-list')",
-  8: "!!document.getElementById('ready-list')",
+  2: "!!document.getElementById('c-status') && !!document.getElementById('hands-result')",
+  3: "document.querySelectorAll('#lang-groups .lang-opt').length >= 15",
+  4: "!!document.getElementById('eg-rows')",
+  5: "!!document.getElementById('srows')",
+  6: "!!document.getElementById('lab-frame') || !!document.getElementById('lab-locked')",
+  7: "!!document.getElementById('ready-act')",
 };
 try {
   for (const [w, h] of SIZES) {
     await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false });
     await page(w, h, "upload", "#new", "!!document.querySelector('.samples, #drop')");
-    for (let n = 1; n <= 8; n++) await page(w, h, `full ${n} ${STEPS[n - 1]}`, `#rec=${encodeURIComponent(FULL)}&step=${n}`, READY[n]);
-    for (let n = 2; n <= 8; n++) await page(w, h, `fresh ${n} ${STEPS[n - 1]}`, `#rec=${encodeURIComponent(FRESH)}&step=${n}`, READY[n]);
+    for (let n = 1; n <= 7; n++) await page(w, h, `full ${n} ${STEPS[n - 1]}`, `#rec=${encodeURIComponent(FULL)}&step=${n}`, READY[n]);
+    for (let n = 2; n <= 7; n++) await page(w, h, `fresh ${n} ${STEPS[n - 1]}`, `#rec=${encodeURIComponent(FRESH)}&step=${n}`, READY[n]);
   }
 } finally {
   chrome.kill();

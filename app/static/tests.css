@@ -86,3 +86,9 @@ body.present .dumbbell .dot { width: 22px; height: 22px; margin-left: -11px; top
   .wrap { grid-template-columns: 1fr; }
   .row { grid-template-columns: 100px 80px 1fr 110px 50px 80px; font-size: 16px; }
 }
+
+/* short laptop windows (about 765 tall): the 14 language chips pushed the card past the screen */
+@media (max-height: 860px) {
+  .wrap { padding: 18px 32px 18px; }
+  .card { padding: 18px 22px; }
+}

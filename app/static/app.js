@@ -1201,7 +1201,8 @@
     $("ro-t").textContent = `${mediaTime.toFixed(1)} s`;
     $("ro-step").textContent = step ? String(step.id) : "-";
     $("ro-hands").textContent = hs ? String(hs.length) : "0";
-    const anyHand = robotScene && (handAt("left", frame) || handAt("right", frame));
+    const fresh = (s) => { const h = handAt(s, frame); return h && !h.held; };
+    const anyHand = robotScene && (fresh("left") || fresh("right"));
     $("ro-3d").textContent = anyHand ? `L ${pinchCm("left", frame)}  R ${pinchCm("right", frame)} cm` : "-";
     try { drawTwin(frame); } catch (e) { if (!twinFailed) { twinFailed = true; console.error("robot twin", e); } }
     const head = $("tl3-head");
@@ -1241,7 +1242,8 @@
   // Lab view of his measured 3D hands, from data/hands3d.json: 21 joints per
   // hand, metres, triangulated from the calibrated stereo pair. Raw points,
   // no smoothing. A frame with no measurement may reuse the last one for up
-  // to 2 frames, and the panel says "held" when it does.
+  // to 12 frames (0.4 s) at full strength; longer gaps fade to a faint copy that stays put, and the
+  // panel says "held from m:ss". Nothing is filled in: what is drawn is always a real measurement.
   // The mesh is thin tubes of assumed finger widths over the measured joints.
   // Posture numbers are computed here from the same points; the grasp type is
   // a simple rule, not a trained model. No robot is simulated or trained.
@@ -1252,7 +1254,7 @@
     bg: "#f4f5f2",
     side: { left: [176, 112, 10], right: [26, 120, 100] },
     axes: [[206, 62, 52], [52, 150, 86], [48, 104, 206]],
-    hold: 2,
+    hold: 12, fade: 24, ghost: 0.3,
     tubes: 8,
     // finger chains (MediaPipe order) and tube radius at the base, metres
     fingers: [
@@ -1276,17 +1278,39 @@
   const wp = (p) => [p[0], -p[1], robotScene.grid_z - p[2]];
   const rgba = (c, a = 1) => `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a})`;
 
-  // One measured hand at one frame. Raw points, no averaging.
+  // The last measured frame at or before each frame, per hand, built once per loaded file.
+  let last3 = null, last3Src = null;
+  function lastIndex3() {
+    if (last3 && last3Src === hands3d) return last3;
+    last3Src = hands3d;
+    let maxF = -1;
+    for (const f of hands3d.keys()) if (f > maxF) maxF = f;
+    last3 = { left: new Int32Array(maxF + 1), right: new Int32Array(maxF + 1) };
+    for (const side of ["left", "right"]) {
+      let a = -1;
+      for (let f = 0; f <= maxF; f++) {
+        const hs = hands3d.get(f);
+        if (hs && hs.some((x) => x.side === side && x.points && x.points.length >= 21)) a = f;
+        last3[side][f] = a;
+      }
+    }
+    return last3;
+  }
+
+  // One measured hand at one frame. Raw points, no averaging. A missed frame shows the last
+  // measurement (see TWIN.hold); "held" is set only once the gap is longer than the hold.
   const handCache = new Map();
   function handAt(side, frame) {
     const key = `${side}|${frame}`;
     if (handCache.has(key)) return handCache.get(key);
     let out = null;
-    for (let back = 0; back <= TWIN.hold && !out; back++) {
-      const h = (hands3d.get(frame - back) || []).find((x) => x.side === side);
-      if (h && h.points && h.points.length >= 21) {
-        out = { side, raw: h.points, pts: h.points.map(wp), reproj: h.reproj_px, held: back > 0, frame: frame - back };
-      }
+    const idx = lastIndex3()[side];
+    const at = frame < 0 || !idx.length ? -1 : idx[Math.min(frame, idx.length - 1)];
+    const h = at >= 0 ? (hands3d.get(at) || []).find((x) => x.side === side && x.points && x.points.length >= 21) : null;
+    if (h) {
+      const back = frame - at;
+      const alpha = back <= TWIN.hold ? 1 : Math.max(TWIN.ghost, 1 - ((1 - TWIN.ghost) * (back - TWIN.hold)) / TWIN.fade);
+      out = { side, raw: h.points, pts: h.points.map(wp), reproj: h.reproj_px, held: back > TWIN.hold, back, alpha, frame: at };
     }
     if (handCache.size > 6000) handCache.clear();
     handCache.set(key, out);
@@ -1327,6 +1351,7 @@
   // The view follows his hands slowly, so they stay framed.
   let twinTarget = null;
   function followHands(hs) {
+    if (!hs.length && twinTarget) return twinTarget;
     const c = wp(robotScene.centre);
     let goal = [c[0], c[1], Math.max(0.02, c[2] * 0.7)];
     if (hs.length) {
@@ -1419,7 +1444,7 @@
   function drawHandLab(g, cam, h, post, k) {
     const P = h.pts, rgb = TWIN.side[h.side];
     const pr = P.map((p) => cam.proj(p));
-    const a = h.held ? 0.55 : 1;
+    const a = h.alpha != null ? h.alpha : 1;
     // palm surface: translucent triangles with edges
     for (const [i, j, l] of TWIN.palm) {
       if (!pr[i] || !pr[j] || !pr[l]) continue;
@@ -1499,7 +1524,7 @@
       g.textAlign = "left"; g.font = mono(12, 600); g.fillStyle = rgba(rgb);
       g.fillText(side === "left" ? "Left hand" : "Right hand", x, y);
       g.textAlign = "right"; g.font = mono(10.5); g.fillStyle = "rgba(21, 33, 29, 0.55)";
-      g.fillText(h ? `${h.reproj != null ? h.reproj.toFixed(1) + " px err" : ""}${h.held ? "  held" : ""}` : "", xr, y);
+      g.fillText(h ? (h.held ? `held from ${mmss(h.frame / handsFps)}` : h.reproj != null ? h.reproj.toFixed(1) + " px err" : "") : "", xr, y);
       y += lh * 1.15;
       if (!h) {
         g.textAlign = "left"; g.font = mono(11); g.fillStyle = "rgba(21, 33, 29, 0.45)";
@@ -1542,7 +1567,7 @@
   // Thumb tip to index tip, in cm, from the measured points.
   function pinchCm(side, frame) {
     const h = handAt(side, frame);
-    return h ? (len3(sub3(h.raw[4], h.raw[8])) * 100).toFixed(1) : "-";
+    return h && !h.held ? (len3(sub3(h.raw[4], h.raw[8])) * 100).toFixed(1) : "-";
   }
 
   function drawTwin(frame) {
@@ -1565,7 +1590,7 @@
       const h = handAt(side, frame);
       return { side, h, post: h ? posture(h, frame) : null };
     });
-    const hs = rows.filter((r) => r.h).map((r) => r.h);
+    const hs = rows.filter((r) => r.h && r.h.alpha > 0.6).map((r) => r.h);
     const cam = twinCamera(pw, W - pw, H, followHands(hs));
     g.save();
     g.beginPath(); g.rect(pw, 0, W - pw, H); g.clip();

@@ -236,14 +236,12 @@ async function main() {
   ok("consent log lists the changes", (await page.eval(`document.querySelectorAll('#c-log li').length`)) >= 5);
   await page.shot("onboard_04_consent.png");
 
-  // 4. hands
-  await page.click("#btn-next");
-  await page.waitFor(`!!document.querySelector('#btn-hands')`, 5000, "hands step");
-  await page.click("#btn-hands");
+  // 2b. hands, on the same page: found on this laptop as soon as the video is ready, no button
   const hd = await waitRec(id, (r) => r.hands && (!r.job || r.job.state !== "running"), 180000, "hands found");
-  ok("hand finding runs locally and reports", !!hd.hands, JSON.stringify(hd.hands));
+  ok("hand finding starts by itself, runs locally and reports", !!hd.hands, JSON.stringify(hd.hands));
   await page.waitFor(`/Hands found in/.test(document.querySelector('#hands-result').innerText)`, 8000, "hands result line");
-  ok("hands result line", true, await page.eval(`document.querySelector('#hands-result').innerText`));
+  ok("the hands result sits on the consent page, with no button to press",
+    await page.eval(`!!document.querySelector('#c-status') && document.getElementById('btn-hands').hidden`), await page.eval(`document.querySelector('#hands-result').innerText`));
   await page.shot("onboard_05_hands.png");
 
   // 4. languages, picked before there are any steps
@@ -256,9 +254,21 @@ async function main() {
   ok("the language choice saves before there are steps", !!lg, JSON.stringify(lg.languages.chosen));
   await page.shot("onboard_05c_languages.png");
 
-  // 5. transcribe: fake draft into the picked language, then edit and approve
+  // 4. MueKru engine: a replay of what was made, and it says so; Skip ends it at once
   await page.click("#btn-next");
-  await page.waitFor(`!!document.querySelector('#btn-draft')`, 5000, "transcribe step");
+  await page.waitFor(`!!document.getElementById('eg-rows')`, 5000, "engine step");
+  ok("MueKru engine says it is a replay and names no AI service", await page.eval(`/replay of the results/.test(document.querySelector('.eg-note').innerText)
+    && !/\\bAI\\b|the AI model|the AI provider|the voice service|GPT/.test(document.getElementById('canvas').innerText)`), await page.eval(`document.querySelector('.eg-note').innerText`));
+  await page.click("#eg-skip");
+  ok("Skip shows the results at once", !!(await page.waitFor(`document.getElementById('eg').classList.contains('done') && !document.getElementById('eg-again').hidden
+    && document.getElementById('eg-pct').innerText === '100%'`, 3000, "engine done")));
+  await page.shot("onboard_05d_engine.png");
+
+  // 5. lesson: no steps yet, so the step writer sits on top; fake draft into the picked language
+  await page.click("#btn-next");
+  await page.waitFor(`!!document.querySelector('#btn-draft')`, 5000, "lesson step with the step writer");
+  ok("the step writer names no AI service", !/\bAI\b|the AI model|the AI provider/.test(await page.eval(`document.getElementById('canvas').innerText`)),
+    await page.eval(`document.getElementById('draft-box').innerText.replace(/\\n/g, ' / ')`));
   ok("Send is disabled until the agreement box is ticked", await page.eval(`document.querySelector('#btn-draft').disabled`));
   await page.check("#draft-agree");
   // The page may still hold the finished hands job as running until its next poll.
@@ -269,12 +279,10 @@ async function main() {
   ok("fake draft writes 3 steps", dr.draft_source === "fake", dr.steps.map((s) => s.en).join(", "));
   ok("the draft is written in the picked language, so Thai joins the lesson",
     dr.steps.every((s) => (s.th || "").trim()) && (dr.languages.lesson || []).join() === "th,en", JSON.stringify(dr.languages.lesson));
-  await page.waitFor(`document.querySelectorAll('#tx-steps .tx-step').length === 3`, 8000, "3 transcribed steps listed");
-  ok("the transcription step lists the 3 drafted steps", true);
+  await page.waitFor(`document.querySelectorAll('#srows .srow').length === 3 && !document.getElementById('draft-box')`, 8000, "3 step rows");
+  ok("the 3 drafted steps replace the step writer on the same page", true);
   await page.shot("onboard_05b_transcribe.png");
-  // 6. check the steps
-  await page.click("#btn-next");
-  await page.waitFor(`document.querySelectorAll('#srows .srow').length === 3`, 8000, "3 step rows");
+  // check the steps, on the same Lesson page
   // a new empty step must be refused before saving
   await page.click("#btn-add-step");
   ok("Add step works even when the draft fills the whole clip", (await page.eval(`document.querySelectorAll('#srows .srow').length`)) === 4);
@@ -296,28 +304,22 @@ async function main() {
   await page.click(`#step-card .ctrl .seg.speed button[data-rate="1"]`);
   await page.shot("onboard_06_steps.png");
 
-  // 7. review: the steps the way the lesson shows them
-  await page.click("#btn-next");
-  await page.waitFor(`document.querySelectorAll('#review-list .rv').length === 3`, 8000, "review cards");
-  ok("Review shows the 3 approved steps with a Thai tag each",
-    await page.eval(`document.querySelectorAll('#review-list .rv.approved').length === 3 && document.querySelectorAll('#review-list .rv .lp').length === 3`));
-  await page.eval(`document.querySelectorAll('#review-list .rv-main')[1].click()`);
-  ok("clicking a step plays it from its start", await page.waitFor(`document.getElementById('ob-review-video').currentTime >= 6`, 5000, "second step plays"));
-  // Approve on Review: take step 3 back, then approve it again. The video is not rebuilt.
-  await page.eval(`window.__rvVideo = document.getElementById('ob-review-video'); true`);
-  await page.eval(`document.querySelectorAll('#review-list button.rv-approve')[2].click()`);
-  const un = await waitRec(id, (r) => r.steps.filter((x) => x.reviewed === true).length === 2, 6000, "step 3 taken back");
-  ok("Approve on Review takes a step back and saves it", un.steps[2].reviewed === false &&
-    await page.waitFor(`document.querySelectorAll('#review-list .rv.approved').length === 2 && /2 of 3/.test(document.getElementById('ob-review-count').innerText)`, 5000, "review shows 2 of 3"));
-  ok("the review video is kept, not rebuilt", await page.eval(`document.getElementById('ob-review-video') === window.__rvVideo`));
-  await page.eval(`document.querySelectorAll('#review-list button.rv-approve')[2].click()`);
-  await waitRec(id, (r) => r.steps.filter((x) => x.reviewed === true).length === 3, 6000, "step 3 approved again");
-  ok("Approve on Review approves it again", await page.waitFor(`document.querySelectorAll('#review-list .rv.approved').length === 3 && /3 of 3/.test(document.getElementById('ob-review-count').innerText)`, 5000, "review shows 3 of 3"));
+  // the lesson's caption on his video: the step in Thai, English under it
+  await page.eval(`document.querySelectorAll('#srows .srow')[1].querySelector('button[title="Play this step"]').click()`);
+  ok("a step's play button plays it from its start", await page.waitFor(`document.querySelector('#step-card video').currentTime >= 6`, 5000, "second step plays"));
+  ok("the caption shows the step in the lesson language, English under it",
+    await page.waitFor(`!document.getElementById('lesson-cap').hidden && /^th/.test(document.querySelector('#lesson-cap .rv-cap-main').lang) && document.querySelector('#lesson-cap .rv-cap-main').innerText.trim().length > 0 && document.querySelector('#lesson-cap .rv-cap-en').innerText.trim().length > 0`, 5000, "caption shown"),
+    await page.eval(`document.getElementById('lesson-cap').innerText.replace(/\\n/g, ' / ')`));
+  ok("all 3 steps show as approved on the Lesson page", /All 3 steps approved/.test(await page.eval(`document.getElementById('approved-line').innerText`)));
   await page.shot("onboard_06b_review.png");
 
-  // 8. ready: activate, then switch back
+  // 6. robot lab: his own upload shows no robot data here; only the sample recordings do
   await page.click("#btn-next");
-  await page.waitFor(`!!document.querySelector('#ready-list')`, 5000, "ready step");
+  ok("Robot lab: his own recording stays locked, with the reason", !!(await page.waitFor(`!!document.getElementById('lab-locked') && !document.getElementById('lab-frame') && /teach a person first/.test(document.getElementById('lab-locked').innerText)`, 5000, "locked robot lab")),
+    await page.eval(`document.getElementById('lab-locked').innerText.replace(/\\n/g, ' / ')`));
+  // 7. ready: activate, then switch back
+  await page.click("#btn-next");
+  await page.waitFor(`!!document.querySelector('#ready-act')`, 5000, "ready step");
   ok("Use in the demo is enabled", await page.waitFor(`document.querySelector('#btn-activate') && !document.querySelector('#btn-activate').disabled`, 8000, "activate enabled"));
   await page.shot("onboard_07_ready.png");
   await page.click("#btn-activate");
@@ -329,7 +331,7 @@ async function main() {
   await page.waitFor(`!!document.querySelector('#btn-activate')`, 15000, "switched back");
   ok("switch back restores the demo recording", (await api("/api/rec")).data.active === "original");
 
-  ok("the pipeline ends at Ready", await page.eval(`document.querySelectorAll('#rail button').length === 8 && !document.querySelector('#rail button[data-step="9"]') && /Ready/.test(document.querySelector('#rail button[data-step="8"]').innerText)`));
+  ok("the pipeline ends at Ready", await page.eval(`document.querySelectorAll('#rail button').length === 7 && !document.querySelector('#rail button[data-step="8"]') && /Ready/.test(document.querySelector('#rail button[data-step="7"]').innerText)`));
   // face yes still shows his name on the consent step
   await page.click(`#rail button[data-step="2"]`);
   await page.waitFor(`!!document.querySelector('#c-name')`, 5000, "consent again");
@@ -339,16 +341,28 @@ async function main() {
   const fy = await waitRec(id, (r) => r.consent.face === "yes" && r.worker.name === "Test Worker", 6000, "face yes + name");
   ok("face yes shows and saves his name", fy.worker.display === "name", JSON.stringify(fy.worker));
 
+  // a double click on Video in the rail: the plain upload page. One click: this recording's Video step
+  await page.click(`#rail button[data-step="3"]`);
+  await page.waitFor(`new URLSearchParams(location.hash.slice(1)).get('step') === '3'`, 5000, "on step 3");
+  await page.click(`#rail button[data-step="1"]`);
+  ok("one click on Video opens this recording's Video step", !!(await page.waitFor(`new URLSearchParams(location.hash.slice(1)).get('step') === '1' && new URLSearchParams(location.hash.slice(1)).get('rec') === ${JSON.stringify(id)}`, 5000, "Video step of the recording")));
+  const vid = await page.eval(`(() => { const r = document.querySelector('#rail button[data-step="1"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  for (const clickCount of [1, 2]) {
+    await page.send("Input.dispatchMouseEvent", { type: "mousePressed", x: vid.x, y: vid.y, button: "left", clickCount });
+    await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: vid.x, y: vid.y, button: "left", clickCount });
+  }
+  ok("a double click on Video goes to /onboard, the plain upload page", !!(await page.waitFor(`location.pathname === "/onboard" && !/rec=/.test(location.href) && !!document.querySelector('#drop-video')`, 10000, "plain upload page")), await page.eval("location.href"));
+
   // the home page lists the recordings and opens one where it left off; /accounts loads
   await page.send("Page.navigate", { url: `${BASE}/` });
   await page.waitFor(`document.querySelectorAll('#rec-list .rec-card').length >= 2`, 8000, "home lists recordings");
   ok("home is the recordings hub", await page.eval(`/Your recordings/.test(document.body.innerText) && !!document.querySelector('a[href="/lesson"]') && !!document.querySelector('a[href="/accounts"]')`));
   await page.eval(`document.querySelector('#rec-list .rec-card[data-id=${JSON.stringify(JSON.stringify(id)).slice(1, -1)}]').click()`);
-  await page.waitFor(`location.pathname === "/onboard" && document.querySelectorAll('#rail button').length === 8 && !document.querySelector('#rail button[data-step="8"]').disabled`, 8000, "card opens onboard, recording loaded");
+  await page.waitFor(`location.pathname === "/onboard" && document.querySelectorAll('#rail button').length === 7 && !document.querySelector('#rail button[data-step="7"]').disabled`, 8000, "card opens onboard, recording loaded");
   ok("a recording opens on its first unfinished step, by the page's own rail", await page.eval(`(() => {
     const m = /step=(\\d)/.exec(location.hash);
-    const first = [...document.querySelectorAll('#rail button')].find((b) => Number(b.dataset.step) < 8 && !b.classList.contains('done'));
-    const want = first ? first.dataset.step : "8";
+    const first = [...document.querySelectorAll('#rail button')].find((b) => Number(b.dataset.step) < 7 && !["4", "6"].includes(b.dataset.step) && !b.classList.contains('done'));
+    const want = first ? first.dataset.step : "7";
     return !!m && m[1] === want && document.querySelector('#rail button.on').dataset.step === want;
   })()`), await page.eval(`location.hash + " rail on " + document.querySelector('#rail button.on').dataset.step`));
   await page.send("Page.navigate", { url: `${BASE}/accounts` });
@@ -363,10 +377,23 @@ async function main() {
   const sid = await page.eval(hashId);
   await page.waitFor(`!!document.querySelector('#step-card video')`, 20000, "wide video player");
   ok("wide video has no stereo or cut controls", await page.eval(`!document.querySelector('#trim-stereo') && !document.querySelector('#btn-cut')`));
-  await waitRec(sid, (r) => !r.job || r.job.state !== "running", 60000, "wide video settled");
-  await page.click(`#rail button[data-step="8"]`);
-  await page.waitFor(`!!document.querySelector('#btn-delete')`, 5000, "delete button");
-  ok("not ready: why list shown", await page.eval(`document.querySelectorAll('.why-list li').length > 0`), await page.eval(`document.querySelector('.why-list')?.innerText.replace(/\\n/g, '; ')`));
+  // his hands start by themselves once the video is ready; a recording can be deleted only between jobs
+  await waitRec(sid, (r) => r.hands && (!r.job || r.job.state !== "running"), 180000, "wide video settled, hands found");
+  await page.click(`#rail button[data-step="7"]`);
+  // not ready: no tick cards, one gold button in the header row (the page polls, so wait until it has the finished job)
+  ok("not ready: one gold button in the header says how many things are left", !!(await page.waitFor(`(() => { const b = document.getElementById('btn-finish');
+    return !!b && !b.disabled && /^Finish \\d+ things? first/.test(b.innerText.trim()) && !/Wait for/.test(b.title) && !document.getElementById('btn-activate')
+      && !document.getElementById('ready-list') && !document.getElementById('btn-delete'); })()`, 8000, "gold button, once the page has the finished job")),
+    await page.eval(`document.getElementById('btn-finish').innerText.trim() + ' | ' + document.getElementById('btn-finish').title`));
+  ok("Ready shows the Watch player across the whole step, with no top bar inside", !!(await page.waitFor(`(() => { const f = document.getElementById('ready-watch'); const d = f && f.contentDocument;
+    return !!d && d.readyState === 'complete' && d.documentElement.classList.contains('tn-embed') && !!d.querySelector('video')
+      && f.getBoundingClientRect().width > document.getElementById('step-card').clientWidth * 0.9; })()`, 10000, "player in Ready")),
+    await page.eval(`(() => { const r = document.getElementById('ready-watch').getBoundingClientRect(); return Math.round(r.width) + 'x' + Math.round(r.height); })()`));
+  await page.click("#btn-finish");
+  ok("the gold button jumps to the first thing to finish", !!(await page.waitFor(`/step=[1-5]$/.test(location.hash)`, 5000, "left Ready")), await page.eval("location.hash"));
+  // delete lives on the Video step now
+  await page.click(`#rail button[data-step="1"]`);
+  await page.waitFor(`!!document.querySelector('#btn-delete')`, 5000, "delete link on the Video step");
   await page.click("#btn-delete");
   ok("first click only asks", await page.eval(`/Delete for good/.test(document.querySelector('#btn-delete').innerText)`) && !!(await rec(sid)));
   await page.click("#btn-delete");

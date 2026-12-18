@@ -231,3 +231,81 @@ body.wide .rail a { padding: 0 20px 0 10px; font-size: 19px; }
 body.wide .rail a { height: 48px; font-size: 21px; padding: 0 22px 0 10px; }
 body.wide .rail a b { width: 28px; height: 28px; font-size: 15px; }
 .top .brand { min-width: 0; flex: none; }
+.top .top-right { flex: 0 1 auto; min-width: 0; }
+.top.tn-tight .gate { display: none; }
+/* ?embed=1: no top bar, the lab fills the frame */
+.tn-embed .body { top: 0; }
+body.wide .body { grid-template-columns: minmax(0, 44fr) minmax(0, 56fr); }
+
+/* ---- Readable text, 12-18: the lab is drawn at 1920x1080 and shrunk to the window, so small
+   type became 5 to 9 px on a laptop or inside Add a recording. Nothing below 14 design px now. */
+kbd { font-size: 14px; }
+.meta, .view-note { font-size: 16px; }
+.group button { font-size: 18px; }
+.group button kbd { font-size: 13px; }
+.hint, .summary { font-size: 16px; }
+.vcap { font-size: 17px; }
+.step b { font-size: 16px; }
+.hand h3 { font-size: 20px; }
+.hand h3 small { font-size: 15px; }
+.hand table { font-size: 15px; line-height: 1.22; }
+.btn { font-size: 17px; }
+.clock { font-size: 18px; }
+.modes button { font-size: 18px; }
+.rl-hand h3, .episode h3 { font-size: 18px; }
+.rl-hand h3 small { font-size: 14px; }
+.verdict { font-size: 16px; }
+.episode table { font-size: 15px; }
+.ep-why { font-size: 15px; }
+.sim-tag, .gate { font-size: 16px; }
+.hand .kv { font-size: 16px; gap: 2px 12px; }
+.group button kbd, kbd { font-size: 15px; }
+.tn-embed kbd { display: none; }
+@media (max-width: 1600px) { .top .hosts-k { display: none; } }
+body.wide.short .body { grid-template-rows: 470px minmax(0, 1fr); gap: 14px; padding: 12px 24px 14px; }
+body.wide.short .body { grid-template-columns: minmax(0, 36fr) minmax(0, 64fr); }
+body.wide.shorter .body { grid-template-rows: 400px minmax(0, 1fr); gap: 12px; padding: 10px 18px 12px; }
+body.wide.short .body { grid-template-columns: minmax(0, 40fr) minmax(0, 60fr); }
+body.short .hand table { display: none; }
+body.short .hand .kv { grid-template-columns: auto 1fr; }
+body.short .hand .kv .wide { grid-column: 2; }
+body.short .group button { padding: 0 9px; }
+/* ?rec= embed fills its frame: proportional columns at any shape */
+body.wide.short .side > .video { max-width: 56%; }
+body.wide.shorter .body { grid-template-rows: minmax(0, 62fr) minmax(0, 38fr); }
+body.wide.short:not(.shorter) .body { grid-template-rows: minmax(0, 64fr) minmax(0, 36fr); }
+body.short .view-note, body.short #summary { display: none; }
+body.short .tools { flex-wrap: wrap; row-gap: 6px; }
+body.wide.shorter .body, body.wide.short:not(.shorter) .body { grid-template-rows: minmax(0, 56fr) minmax(0, 44fr); }
+body.short #meta { display: none; }
+body.short .hand .kv span:nth-child(5), body.short .hand .kv span:nth-child(6) { display: none; }
+body.short .btn, body.short .group button { white-space: nowrap; }
+
+/* ---- Robot lab fix 12-18: readable "not measured" notes, step times hidden when space is short */
+.hand .none, .rl .none { font-family: "Bai Jamjuree", sans-serif; font-size: 16px; line-height: 1.35; color: var(--muted); }
+.step .tm { font-family: var(--mono); font-size: 14px; color: rgba(255, 255, 255, 0.7); white-space: nowrap; }
+body.short .step .tm { display: none; }
+/* robot mode: the episode card fits inside the 3D panel, its header wraps instead of clipping, and
+   the drag hint it would cover is hidden; robot hand cards get readable text and one-line titles */
+#stage.mode-robot .episode { width: auto; right: 12px; max-width: 760px; }
+.ep-head { gap: 4px 10px; flex-wrap: wrap; }
+#stage.mode-robot .hint { display: none; }
+.rl-hand { font-size: 15px; }
+.dof { height: 19px; grid-template-columns: 92px 1fr 46px; }
+.rl-hand h3 { flex-wrap: wrap; gap: 0 10px; }
+body.short .rl-hand h3 small { display: none; }
+body.short .rl-hand h3 { font-size: 17px; }
+.ep-head span, .ep-task em { font-size: 15px; }
+/* top bar in Simulated mode: the "Simulated consent" tag says it, so the gate words step aside and
+   the step links are not covered */
+.top-right:has(#sim-tag:not([hidden])) .gate { display: none; }
+body:not(.wide) .top:has(#sim-tag:not([hidden])) .rail a:not(.on) { font-size: 0; gap: 0; padding: 0 7px; }
+body:not(.wide) .top:has(#sim-tag:not([hidden])) .rail a:not(.on) b { font-size: 13px; }
+/* hand cards: label and value side by side without breaking words; the joint table only on the wide stage */
+.hand .kv { grid-template-columns: auto 1fr; }
+.hand .kv .wide { grid-column: 2; }
+body:not(.short) .hand .kv span { white-space: nowrap; }
+body:not(.wide) .hand table, body:not(.wide) .hand .kv span:nth-child(5), body:not(.wide) .hand .kv span:nth-child(6) { display: none; }
+
+/* Vansh 12-18: no "Simulated consent" tag on screen */
+#sim-tag { display: none !important; }

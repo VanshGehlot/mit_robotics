@@ -33,21 +33,20 @@
     draft: "Drafting the steps",
   };
 
-  // The same 8 steps, in the same order, as Add a recording (onboard.js STEPS).
+  // The same 6 steps, in the same order, as Add a recording (onboard.js STEPS).
   const STEPS = [
     { n: 1, done: (r) => !!(r.ready && r.ready.clip) && !!(r.title || "").trim() },
-    { n: 2, done: (r) => !!(r.consent_confirmed && r.checks && r.checks.owned && r.checks.no_private) },
-    { n: 3, done: (r) => !!(r.ready && r.ready.hands) },
-    { n: 4, done: (r) => !!(r.ready && r.ready.languages) },
-    { n: 5, done: (r) => !!(r.ready && r.ready.steps && r.ready.steps_total > 0) },
-    { n: 6, done: (r) => !!(r.ready && r.ready.steps && r.ready.steps_total > 0 && r.ready.approved === r.ready.steps_total) },
-    { n: 7, done: (r) => !!((r.ready || {}).can_activate || r.active) },
-    { n: 8, done: (r) => !!r.active },
+    { n: 2, done: (r) => !!(((r.consent_confirmed && r.checks && r.checks.owned && r.checks.no_private) || (r.ready && r.ready.simulated)) && r.ready && r.ready.hands) },
+    { n: 3, done: (r) => !!(r.ready && r.ready.languages) },
+    { n: 4, optional: true, done: () => true },  // MueKru engine: a replay, never a task
+    { n: 5, done: (r) => !!(r.ready && r.ready.steps && r.ready.steps_total > 0 && (r.ready.approved === r.ready.steps_total || r.ready.simulated)) },
+    { n: 6, optional: true, done: (r) => !!(r.sample && r.sample.id) },
+    { n: 7, done: (r) => !!r.active },
   ];
 
   function firstNeeded(r) {
     const last = STEPS.length;
-    const st = STEPS.find((s) => s.n < last && !s.done(r));
+    const st = STEPS.find((s) => s.n < last && !s.optional && !s.done(r));
     return st ? st.n : last;
   }
 
@@ -56,6 +55,7 @@
     if (j && j.state === "running") return `${JOB_LABEL[j.kind] || "Working"}${j.progress != null ? ` ${pct(j.progress)}` : ""}`;
     const rd = r.ready || {};
     if (!rd.clip) return r.upload || r.is_original ? "Video added" : "Needs a video";
+    if (rd.simulated) return r.active ? "In the demo" : rd.can_activate ? "Ready to use" : ((rd.why_not && rd.why_not[0]) || "In progress");
     if (!rd.consent) return "Needs consent";
     if (!rd.hands) return "Needs hand tracking";
     if (!rd.languages) return "Needs languages";

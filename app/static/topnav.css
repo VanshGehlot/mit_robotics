@@ -1,0 +1,124 @@
+/* One top bar for every MueKru page (see topnav.js). Loaded after each page's
+   own styles, so these rules win. Sizes are in px: on the pages drawn on a
+   scaled canvas they scale with it, so the bar looks the same everywhere. */
+header.tn { display: flex; align-items: center; justify-content: flex-start; gap: 18px; }
+header.tn .brand { min-width: 0; flex: none; display: flex; align-items: baseline; gap: 10px; text-decoration: none; color: #15211d; white-space: nowrap; }
+header.tn .brand em, header.tn .brand .sub { display: none; }
+header.tn [hidden] { display: none !important; }
+
+/* the five sections */
+.tn-tabs { display: flex; gap: 2px; padding: 4px; border-radius: 12px; background: rgba(21, 33, 29, 0.05); flex: none; margin-right: auto; }
+.tn-tabs a, .tn-panel a {
+  height: 38px; display: inline-flex; align-items: center; padding: 0 15px; border-radius: 9px;
+  font-family: "Bai Jamjuree", sans-serif; font-size: 16px; font-weight: 500; color: #3c4945;
+  text-decoration: none; white-space: nowrap; transition: background 120ms, color 120ms;
+}
+.tn-tabs a:hover { background: rgba(255, 255, 255, 0.8); color: #15211d; }
+.tn-tabs a.on { background: #0f4a3a; color: #fff; font-weight: 600; box-shadow: 0 1px 2px rgba(15, 74, 58, 0.25); }
+.tn-tabs a:focus-visible, .tn-panel a:focus-visible, .tn-menu-btn:focus-visible { outline: 2px solid #0f4a3a; outline-offset: 2px; }
+
+/* demo pages: the brand opens the same sections as a menu */
+.tn-menu { position: relative; flex: none; }
+.tn-menu-btn { border: 0; background: none; cursor: pointer; padding: 6px 10px 6px 8px; margin-left: -8px; border-radius: 10px; font: inherit; color: inherit; align-items: center !important; }
+.tn-menu-btn:hover, .tn-menu-btn[aria-expanded="true"] { background: rgba(21, 33, 29, 0.06); }
+.tn-caret { width: 18px; height: 18px; fill: none; stroke: #66736e; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; align-self: center; }
+.tn-panel { position: absolute; top: calc(100% + 8px); left: 0; z-index: 200; min-width: 260px; display: flex; flex-direction: column; gap: 2px; padding: 6px; border-radius: 12px; background: #fff; box-shadow: 0 10px 30px rgba(21, 33, 29, 0.18), 0 0 0 1px rgba(21, 33, 29, 0.10); }
+.tn-panel a { display: flex; width: 100%; }
+.tn-panel a:hover { background: #f5f4ef; color: #15211d; }
+.tn-panel a.on { background: #e6efeb; color: #0f4a3a; font-weight: 600; }
+.tn-panel a.tn-sub { margin-top: 4px; border-top: 1px solid rgba(21, 33, 29, 0.10); border-radius: 0 0 9px 9px; font-size: 14px; color: #66736e; }
+
+/* one look for the brand and the hosts on every page */
+header.tn .brand b, header.tn .brand .brand-en { font-size: 24px; font-weight: 700; color: #15211d; letter-spacing: 0; }
+header.tn .brand > span, header.tn .brand .brand-th { font-size: 21px; font-weight: 500; color: #66736e; }
+header.tn .hosts { display: flex; align-items: center; gap: 14px; flex: none; margin-left: 8px; padding-left: 20px; border-left: 1px solid rgba(21, 33, 29, 0.20); height: 44px; }
+header.tn .hosts img { display: block; width: auto; }
+header.tn .hosts-k { font-size: 13px; font-weight: 500; color: #66736e; white-space: nowrap; text-transform: none; letter-spacing: 0; }
+header.tn .host-bbl { height: 32px; }
+header.tn .host-ml { height: 46px; }
+header.tn .host-sep { display: block; width: 1px; height: 34px; background: rgba(21, 33, 29, 0.20); }
+header.tn.tn-tight { gap: 12px; }
+header.tn.tn-tight .hosts-k { display: none; }
+header.tn.tn-tight .hosts { gap: 10px; padding-left: 12px; margin-left: 0; }
+header.tn.tn-tight .tn-tabs a { padding: 0 11px; }
+
+/* the demo bar: never cut the status words; tighten the steps instead */
+#topbar.tn { gap: 14px; }
+#topbar.tn .tags { flex: none; overflow: visible; }
+#topbar.tn .rail button, #topbar.tn .rail a.rail-link { padding: 0 11px 0 7px; gap: 8px; }
+#topbar.tn .brand-th { font-size: 19px; }
+#topbar.tn .hosts { padding-left: 16px; gap: 12px; }
+#topbar.tn.tn-tight .hosts-k { display: none; }
+body.wide #topbar.tn { gap: 28px; }
+body.wide #topbar.tn .rail button, body.wide #topbar.tn .rail a.rail-link { padding: 0 20px 0 10px; }
+
+/* ---- Floating island, 12-18. The bar is drawn as a rounded card that floats inside the
+   header's own box, so no header changes size and no page layout or fit() moves.
+   :where() keeps a page's own sticky or relative position; it only lifts a static header. */
+:where(header.tn) { position: relative; }
+header.tn { background: transparent !important; border-bottom-color: transparent !important; isolation: isolate; padding-left: 34px !important; padding-right: 30px !important; }
+header.tn::before {
+  content: ""; position: absolute; z-index: -1; top: 6px; bottom: 6px; left: 12px; right: 12px;
+  border-radius: 999px; background: #fff;
+  box-shadow: 0 0 0 1px rgba(21, 33, 29, 0.08), 0 1px 2px rgba(21, 33, 29, 0.06), 0 10px 26px -6px rgba(21, 33, 29, 0.16);
+  transition: box-shadow 180ms ease;
+}
+header.tn:hover::before { box-shadow: 0 0 0 1px rgba(21, 33, 29, 0.10), 0 2px 4px rgba(21, 33, 29, 0.07), 0 16px 34px -8px rgba(21, 33, 29, 0.22); }
+.tn-tabs { border-radius: 999px; background: #f1f0ea; }
+.tn-tabs a { border-radius: 999px; transition: background 140ms ease, color 140ms ease, transform 140ms ease; }
+.tn-tabs a:hover { background: #fff; transform: translateY(-1px); box-shadow: 0 1px 3px rgba(21, 33, 29, 0.12); }
+.tn-tabs a.on, .tn-tabs a.on:hover { background: #0f4a3a; color: #fff; transform: none; box-shadow: 0 2px 6px rgba(15, 74, 58, 0.30); }
+header.tn .host-ml { height: 40px; }
+.tn-panel { border-radius: 18px; padding: 8px; }
+.tn-panel a { border-radius: 12px; }
+@media (prefers-reduced-motion: reduce) { header.tn::before, .tn-tabs a { transition: none; } .tn-tabs a:hover { transform: none; } }
+
+/* ---- Tabs in the middle of the island, no divider lines, 12-18.
+   Centred on the bar itself while there is room; when topnav.js marks the bar tight
+   (something would touch), the tabs go back in line, centred in the free space. */
+header.tn > a.brand { margin-right: auto; }
+header.tn > .tn-tabs { margin-left: auto; margin-right: auto; }
+header.tn:not(.tn-tight) > .tn-tabs { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); margin: 0; }
+header.tn .hosts, #topbar.tn .hosts, header.tn.tn-tight .hosts { border-left: 0; padding-left: 0; }
+header.tn .host-sep { display: none; }
+header.tn .hosts { gap: 18px; }
+
+/* ---- Wider tabs, 12-18: more room per tab while the bar has space; tight bars keep the compact size. */
+header.tn:not(.tn-tight) .tn-tabs { padding: 5px; gap: 4px; }
+header.tn:not(.tn-tight) .tn-tabs a { padding: 0 24px; font-size: 17px; height: 40px; }
+/* Start here: its status tag changes length after load, so its tabs stay in line. */
+header.tn:has(> .mode) > .tn-tabs { position: static; transform: none; margin: 0 auto; }
+
+/* ---- Navbar v2, 12-18: more air, a brand mark, an icon per tab, calmer hosts.
+   The tabs sit straight on the island (no grey trough); only the page you are on is filled. */
+header.tn::before { top: 5px; bottom: 5px; box-shadow: 0 0 0 1px rgba(21, 33, 29, 0.07), 0 1px 2px rgba(21, 33, 29, 0.05), 0 12px 28px -8px rgba(21, 33, 29, 0.18); }
+header.tn .brand b, header.tn .brand .brand-en { letter-spacing: -0.01em; }
+.tn-tabs, header.tn:not(.tn-tight) .tn-tabs { background: transparent; padding: 0; gap: 4px; }
+.tn-tabs a, header.tn:not(.tn-tight) .tn-tabs a { height: 38px; padding: 0 16px 0 13px; font-size: 16px; color: #4a5753; }
+.tn-tabs a::before, .tn-panel a::before { content: ""; flex: none; width: 18px; height: 18px; margin-right: 8px; background: currentColor; opacity: 0.75; -webkit-mask: center / contain no-repeat; mask: center / contain no-repeat; }
+.tn-tabs a:hover { background: #f1f0ea; color: #15211d; transform: none; box-shadow: none; }
+.tn-tabs a:hover::before, .tn-tabs a.on::before, .tn-panel a.on::before { opacity: 1; }
+.tn-tabs a.on, .tn-tabs a.on:hover { background: #0f4a3a; color: #fff; box-shadow: 0 1px 2px rgba(15, 74, 58, 0.28), 0 6px 14px -6px rgba(15, 74, 58, 0.45); }
+.tn-tabs a:active { transform: scale(0.97); }
+header.tn.tn-tight .tn-tabs a { padding: 0 11px; }
+header.tn.tn-tight .tn-tabs a::before { display: none; }
+header.tn .hosts-k { font-size: 11.5px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #95a09b; }
+header.tn .hosts { gap: 16px; height: auto; }
+header.tn .host-bbl { height: 27px; }
+header.tn .host-ml { height: 33px; }
+.tn-tabs a[href="/"]::before, .tn-panel a[href="/"]::before { -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='14' rx='3'/%3E%3Cpath d='M10.5 9.5v5l4-2.5z'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='14' rx='3'/%3E%3Cpath d='M10.5 9.5v5l4-2.5z'/%3E%3C/svg%3E"); }
+.tn-tabs a[href="/lesson"]::before, .tn-panel a[href="/lesson"]::before { -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4h18v12H3zM12 16v4M8 20h8'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4h18v12H3zM12 16v4M8 20h8'/%3E%3C/svg%3E"); }
+.tn-tabs a[href="/onboard"]::before, .tn-panel a[href="/onboard"]::before { -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 8v8M8 12h8'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 8v8M8 12h8'/%3E%3C/svg%3E"); }
+.tn-tabs a[href="/static/testrun.html"]::before, .tn-panel a[href="/static/testrun.html"]::before { -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='9' cy='8' r='3.5'/%3E%3Cpath d='M3 20c0-3.3 2.7-6 6-6 1.6 0 3 .6 4.100 1.600M15.500 17l2 2 4-4.500'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='9' cy='8' r='3.5'/%3E%3Cpath d='M3 20c0-3.3 2.7-6 6-6 1.6 0 3 .6 4.100 1.600M15.500 17l2 2 4-4.500'/%3E%3C/svg%3E"); }
+.tn-tabs a[href="/tests"]::before, .tn-panel a[href="/tests"]::before { -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 20V11M12 20V4M19 20v-6'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 20V11M12 20V4M19 20v-6'/%3E%3C/svg%3E"); }
+.tn-tabs a[href="/devices"]::before, .tn-panel a[href="/devices"]::before { -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8h3l2-3h6l2 3h3v11H4z'/%3E%3Ccircle cx='12' cy='13' r='3.500'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8h3l2-3h6l2 3h3v11H4z'/%3E%3Ccircle cx='12' cy='13' r='3.500'/%3E%3C/svg%3E"); }
+header.tn .tn-tabs a:hover, header.tn:not(.tn-tight) .tn-tabs a:hover { color: #15211d; }
+header.tn .tn-tabs a.on, header.tn:not(.tn-tight) .tn-tabs a.on, header.tn .tn-tabs a.on:hover, header.tn:not(.tn-tight) .tn-tabs a.on:hover { color: #fff; }
+
+/* ---- Hosts, 12-18: easier to see. Bigger logos, a darker label, and room before the
+   island's rounded end. A tight bar keeps the compact sizes. */
+header.tn { padding-right: 38px !important; }
+header.tn .hosts { gap: 22px; }
+header.tn .hosts-k { font-size: 12.5px; font-weight: 700; letter-spacing: 0.09em; color: #3c4945; }
+header.tn:not(.tn-tight) .host-bbl { height: 33px; }
+header.tn:not(.tn-tight) .host-ml { height: 40px; }

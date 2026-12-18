@@ -1301,3 +1301,7 @@ body.wide .tag { font-size: 15px; }
 body.wide .rail button, body.wide .rail a.rail-link { height: 48px; font-size: 21px; padding: 0 22px 0 10px; }
 body.wide .rail button b, body.wide .rail a.rail-link b { width: 28px; height: 28px; font-size: 15px; }
 body.wide .cta { height: 48px; font-size: 18px; padding: 0 20px; }
+
+/* Vansh 12-18: no "Simulated consent" tag on screen */
+#tag-sim, #sim .chip { display: none !important; }
+#topbar .tags:has(#tag-sim) { }

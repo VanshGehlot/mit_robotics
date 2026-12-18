@@ -292,14 +292,19 @@
     const cv = $("canvas");
     const W = window.innerWidth, H = window.innerHeight;
     if (!cv || !W || !H) return;
-    let s = H / DESIGN_H;
+    // inside Add a recording on a short window: a shorter canvas, so the text stays readable
+    const EMB = new URLSearchParams(location.search).has("embed");
+    let s = H / (EMB && H < 600 ? 820 : EMB && H < 900 ? 900 : DESIGN_H);
     if (W / s < MIN_W) s = W / MIN_W;
     scale = s;
     cv.style.width = `${W / s}px`;
     cv.style.height = `${H / s}px`;
     cv.style.transform = Math.abs(s - 1) < 0.001 ? "" : `scale(${s})`;
     document.documentElement.style.setProperty("--H", `${H / s}px`);
-    document.body.classList.toggle("wide", W / H >= WIDE);
+    document.body.classList.toggle("wide", !EMB && W / H >= WIDE);
+    // inside Add a recording: the captions sit on the video, like subtitles
+    const cap = $("w-caption"), stg = $("w-stage");
+    if (EMB && cap && stg && cap.parentNode !== stg) { stg.appendChild(cap); document.body.classList.add("w-embed"); }
   }
   window.addEventListener("resize", fit);
   fit();

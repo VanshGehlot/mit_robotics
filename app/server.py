@@ -1977,13 +1977,10 @@ class QuietServer(ThreadingHTTPServer):
     def handle_error(self, request, client_address):
         exc = sys.exc_info()[1]
         if isinstance(exc, (ConnectionResetError, BrokenPipeError, ConnectionAbortedError)):
-            print("FAILED: isinstance(exc, (ConnectionResetError, BrokenPipeError, ConnectionAbortedError)):")
             return
         # A client that connects and closes before sending a request (a port probe,
         # or a device that gave up) arrives as ENOTCONN on macOS.
         if isinstance(exc, OSError) and exc.errno == errno.ENOTCONN:
-            print("Failed: isinstance(exc, OSError) and exc.errno == errno.ENOTCONN:")
-            print(devices.err)
             return
         super().handle_error(request, client_address)
 
