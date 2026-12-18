@@ -33,55 +33,10 @@
       <div class="row hub-actions">
         <a class="btn" id="btn-new" href="/onboard#new">Add a recording</a>
       </div>
-    </section>
-
-    <section class="panel" id="accounts" hidden>
-      <button class="back" type="button" id="accounts-back">I am…</button>
-      <h1 id="accounts-title">Accounts</h1>
-      <p class="lede" id="accounts-lede"></p>
-      <form class="add" id="add-form">
-        <label class="field">
-          <span>Name</span>
-          <input id="add-name" name="name" maxlength="60" autocomplete="name" required>
-        </label>
-        <button class="btn" type="submit">Add</button>
-      </form>
-      <p class="err" id="accounts-err"></p>
-      <ul class="people" id="people"></ul>
-    </section>
-
-    <section class="panel" id="desk" hidden>
-      <div class="desk-head">
-        <button class="back" type="button" id="desk-back">Accounts</button>
-        <div>
-          <p class="kicker" id="desk-role"></p>
-          <h1 id="desk-name"></h1>
-        </div>
-      </div>
-
-      <div id="trainer-desk" hidden>
-        <div class="card">
-          <h2>New training session</h2>
-          <p class="lede">This opens Add a recording, where you build the session.</p>
-          <a class="btn" id="btn-new-session" href="/onboard">Create session</a>
-          <p class="err" id="session-err"></p>
-        </div>
-        <div class="card">
-          <h2>Device hub</h2>
-          <p class="lede">Wi-Fi cameras and Wio Terminals in the room. Drag them onto a trainee of a session.</p>
-          <a class="btn ghost" href="/devices">Open Device hub</a>
-        </div>
-        <h2 class="list-title">Sessions you created</h2>
-        <ul class="sessions" id="trainer-sessions"></ul>
-      </div>
-
-      <div id="trainee-desk" hidden>
-        <h2>Training sessions</h2>
-        <p class="lede">Choose a session a trainer created.</p>
-        <ul class="sessions" id="trainee-sessions"></ul>
-        <p class="err" id="attend-err"></p>
-      </div>
-    </section>
+    </header>
+    <p class="err" id="list-err"></p>
+    <div class="rec-list hub-list" id="rec-list" aria-live="polite"></div>
+    <p class="free" id="free"></p>
   </main>
 
 <script src="/static/home.js"></script>
