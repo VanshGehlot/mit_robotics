@@ -105,6 +105,14 @@
             <canvas id="live-overlay"></canvas>
             <p class="placeholder" id="live-note">No camera assigned</p>
           </div>
+          <div class="motion-readout" id="motion-readout" data-state="idle" aria-live="polite">
+            <div class="motion-top">
+              <span class="motion-label">Hand-movement match accuracy</span>
+              <b class="motion-pct" id="motion-pct">—</b>
+            </div>
+            <div class="motion-bar" aria-hidden="true"><i id="motion-fill"></i><s id="motion-mark"></s></div>
+            <p class="motion-note" id="motion-note">Waiting for the hand check.</p>
+          </div>
           <p class="small muted">Live only. No picture and no hand point is saved.</p>
           <p class="fact" id="trainee-words"></p>
         </div>

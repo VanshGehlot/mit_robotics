@@ -160,3 +160,19 @@ input, select { height: 44px; border-radius: 8px; border: 1px solid var(--line-2
 .lesson-list li span { flex: 1; min-width: 0; font-size: 15px; font-weight: 500; color: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lesson-list .x { border: 0; background: none; font-size: 18px; line-height: 1; padding: 2px 6px; border-radius: 6px; color: var(--muted); cursor: pointer; }
 .lesson-list .x:hover { background: #fff; color: inherit; }
+
+/* trainee live: hand-movement match readout below the picture */
+.motion-readout { margin: 2px 0 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
+.motion-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.motion-label { font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.motion-pct { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink); }
+.motion-bar { position: relative; height: 8px; margin: 8px 0 7px; border-radius: 999px; background: rgba(21, 33, 29, 0.10); overflow: hidden; }
+.motion-bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 999px; background: var(--amber); transition: width 120ms linear; }
+.motion-bar s { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--ink-2); opacity: 0.65; }
+.motion-note { font-size: 14px; color: var(--muted); min-height: 20px; }
+.motion-readout[data-state="good"] { border-color: rgba(15, 74, 58, 0.35); background: var(--accent-soft); }
+.motion-readout[data-state="good"] .motion-pct { color: var(--accent); }
+.motion-readout[data-state="good"] .motion-bar i { background: var(--accent); }
+.motion-readout[data-state="off"] .motion-pct { color: var(--muted); }
+.motion-readout[data-state="off"] .motion-bar i { background: var(--muted-2); }
+.motion-readout[data-state="none"] .motion-note { color: var(--amber); }

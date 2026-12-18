@@ -514,6 +514,7 @@
       : live.status.code === "off" || live.status.code === "wait" ? ""
         : seen < 15 ? "No hands in the picture right now."
           : `Hands in the picture ${seen}% of the last seconds${live.pace ? `, ${live.pace}` : ""}.`;
+    renderMotionReadout(live, d);
     const list = $("events");
     const evs = live.events || [];
     const sig = JSON.stringify(evs);
@@ -534,6 +535,44 @@
       }
     }
     drawHands();
+  }
+
+  // Hand-movement match accuracy, shown under the trainee's live picture.
+  function renderMotionReadout(live, d) {
+    const wrap = $("motion-readout");
+    if (!wrap) return;
+    const m = (live && live.motion) || {};
+    const cov = Math.max(0, Math.min(1, Number(m.coverage) || 0));
+    const thr = Math.max(0, Math.min(1, Number(m.threshold) || 0));
+    const covPct = Math.round(cov * 100), thrPct = Math.round(thr * 100);
+    const step = d && d.step ? d.step : { number: 0, total: 0 };
+    const tracking = (d && d.tracking) || {};
+    const hands = (live && live.hands) || [];
+    let state = "waiting", pct = `${covPct}%`, note = "";
+    if (tracking.state === "off") {
+      state = "off";
+      pct = "—";
+      note = `Hand check is off: ${tracking.why || "no hand detection is running"}`;
+    } else if (!d || !d.camera_id) {
+      state = "off"; pct = "—"; note = "No camera with this trainee yet.";
+    } else if (m.template === false) {
+      state = "none";
+      note = `Step ${step.number || "?"} has no teacher hand path in hands.json, so it cannot auto-advance on movement.`;
+    } else if (m.auto === false) {
+      note = `Auto-advance is off. Match to Step ${step.number || "?"}: ${covPct}% (needs ${thrPct}%).`;
+    } else if (step.total && step.number >= step.total) {
+      note = `Last step — nothing after Step ${step.number} to advance to.`;
+    } else {
+      note = `Matches ${covPct}% of Step ${step.number || "?"}'s teacher hand path. Needs ${thrPct}% for `
+        + `${Number(m.hold || 0.35).toFixed(2)} s to advance to Step ${(step.number || 0) + 1}.`;
+    }
+    if (state !== "off" && state !== "none" && m.template !== false && cov >= thr && thr > 0) state = "good";
+    if (state === "waiting" && !hands.length) note += " No hands detected right now.";
+    wrap.dataset.state = state;
+    $("motion-pct").textContent = pct;
+    $("motion-note").textContent = note;
+    $("motion-fill").style.width = `${covPct}%`;
+    $("motion-mark").style.left = `calc(${thrPct}% - 1px)`;
   }
 
   // The trainee's own hands, drawn over their live picture. Never saved.
@@ -804,6 +843,10 @@
       $("detail-session").textContent = "";
       $("detail-step").textContent = "Step";
       for (const k of ["action-title", "step-desc", "step-th", "expert-range", "assign-note", "teacher-words", "trainee-words", "wio-text"]) $(k).textContent = "";
+      $("motion-pct").textContent = "—";
+      $("motion-note").textContent = "Waiting for the hand check.";
+      $("motion-fill").style.width = "0%";
+      $("motion-readout").dataset.state = "idle";
       $("steps").textContent = "";
       $("live-note").textContent = "Loading";
       $("live-note").hidden = false;
