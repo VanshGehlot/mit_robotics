@@ -31,6 +31,7 @@ const char* DEVICE_ID = "wio-1";
 const int FIRMWARE = 2;
 
 const unsigned long POLL_INTERVAL_MS = 700;
+const unsigned long POLL_CONNECT_TIMEOUT_MS = 200;
 const unsigned long HTTP_TIMEOUT_MS = 3000;
 const unsigned long WIFI_CONNECT_TIMEOUT_MS = 20000;
 const unsigned long WIFI_RETRY_INTERVAL_MS = 10000;
@@ -59,6 +60,16 @@ struct ScreenState {
   int alertLevel = 0;  // 1 hint, 2 problem, 3 praise
   bool rehearsal = false;
 };
+
+WiFiClient pollClient;
+String pollResponse;
+bool pollInProgress = false;
+bool pollResultReady = false;
+bool pollResultOk = false;
+bool pollSendingButton = false;
+unsigned long pollStartedAt = 0;
+unsigned long pollLastDataAt = 0;
+ScreenState pollResult;
 
 ScreenState shown;
 bool hasShown = false;
@@ -301,62 +312,82 @@ bool jsonBool(const String& body, const char* key, bool& out) {
   return false;
 }
 
-// Polls the server. Returns false when the server cannot be reached; otherwise
-// fills `out` with what the screen should show.
-bool pollServer(ScreenState& out) {
-  WiFiClient client;
-  if (!client.connect(SERVER_HOST, SERVER_PORT)) {
-    client.stop();
-    return false;
+// Start the request. Only TCP connect is synchronous, and it is bounded by a
+// short timeout; response bytes are collected by servicePoll() over later loops.
+void startPoll() {
+  pollResponse = "";
+  pollStartedAt = millis();
+  pollLastDataAt = pollStartedAt;
+  pollSendingButton = strlen(pendingButton) > 0;
+  if (!pollClient.connect(SERVER_HOST, SERVER_PORT, POLL_CONNECT_TIMEOUT_MS)) {
+    pollClient.stop();
+    pollInProgress = false;
+    pollResultReady = true;
+    pollResultOk = false;
+    return;
   }
 
   String path = String("/api/device/wio/poll?id=") + DEVICE_ID + "&fw=" + String(FIRMWARE) +
                 "&rssi=" + String(WiFi.RSSI()) + "&uptime=" + String(millis() / 1000);
-  bool sendingButton = strlen(pendingButton) > 0;
-  if (sendingButton) {
+  if (pollSendingButton) {
     path += String("&btn=") + pendingButton;
   }
-  client.print(String("GET ") + path + " HTTP/1.1\r\n");
-  client.print(String("Host: ") + SERVER_HOST + "\r\n");
-  client.print("Connection: close\r\n\r\n");
+  pollClient.print(String("GET ") + path + " HTTP/1.1\r\n");
+  pollClient.print(String("Host: ") + SERVER_HOST + "\r\n");
+  pollClient.print("Connection: close\r\n\r\n");
+  pollInProgress = true;
+}
 
-  String response;
-  unsigned long lastData = millis();
-  while (true) {
-    while (client.available()) {
-      response += (char)client.read();
-      lastData = millis();
-    }
-    if (!client.connected()) break;
-    if (millis() - lastData > HTTP_TIMEOUT_MS) break;
-
-    // The poll is synchronous, so keep sampling the physical keys while the
-    // server responds. Without this, a brief press can be missed for the full
-    // duration of a slow or stalled HTTP response.
-    readButtons();
-    if (wifiPage && millis() - lastWifiPageDraw >= 1000) drawWifiScreen();
-    delay(5);
-  }
-  client.stop();
-
-  int bodyStart = response.indexOf("\r\n\r\n");
+bool pollResponseHasFullBody() {
+  int bodyStart = pollResponse.indexOf("\r\n\r\n");
   if (bodyStart < 0) return false;
-  String body = response.substring(bodyStart + 4);
-  if (sendingButton) {           // the trainer has it now
-    pendingButton = "";
-  }
+  int lengthAt = pollResponse.indexOf("Content-Length:");
+  if (lengthAt < 0 || lengthAt > bodyStart) return false;
+  int valueAt = lengthAt + 15;
+  int lineEnd = pollResponse.indexOf("\r\n", valueAt);
+  if (lineEnd < 0) return false;
+  int contentLength = pollResponse.substring(valueAt, lineEnd).toInt();
+  return contentLength >= 0 && pollResponse.length() >= (unsigned)(bodyStart + 4 + contentLength);
+}
 
-  jsonBool(body, "assigned", out.assigned);
-  jsonString(body, "trainee", out.trainee);
-  jsonString(body, "action", out.action);
-  jsonString(body, "description", out.description);
-  jsonInt(body, "step", out.step);
-  jsonInt(body, "total", out.total);
-  jsonString(body, "alert", out.alert);
-  jsonInt(body, "alert_id", out.alertId);
-  jsonInt(body, "alert_level", out.alertLevel);
-  jsonBool(body, "rehearsal", out.rehearsal);
-  return true;
+void finishPoll() {
+  pollResult = ScreenState();
+  pollResultOk = false;
+  int bodyStart = pollResponse.indexOf("\r\n\r\n");
+  if (bodyStart >= 0 && pollResponse.startsWith("HTTP/1.1 200") && pollResponseHasFullBody()) {
+    String body = pollResponse.substring(bodyStart + 4);
+    jsonBool(body, "assigned", pollResult.assigned);
+    jsonString(body, "trainee", pollResult.trainee);
+    jsonString(body, "action", pollResult.action);
+    jsonString(body, "description", pollResult.description);
+    jsonInt(body, "step", pollResult.step);
+    jsonInt(body, "total", pollResult.total);
+    jsonString(body, "alert", pollResult.alert);
+    jsonInt(body, "alert_id", pollResult.alertId);
+    jsonInt(body, "alert_level", pollResult.alertLevel);
+    jsonBool(body, "rehearsal", pollResult.rehearsal);
+    pollResultOk = true;
+    if (pollSendingButton) pendingButton = "";
+  }
+  pollClient.stop();
+  pollInProgress = false;
+  pollResultReady = true;
+}
+
+// Drain only the currently available bytes; never wait for the server here.
+void servicePoll() {
+  if (!pollInProgress) return;
+  while (pollClient.available()) {
+    int ch = pollClient.read();
+    if (ch < 0) break;
+    pollResponse += (char)ch;
+    pollLastDataAt = millis();
+  }
+  if (pollResponseHasFullBody() || !pollClient.connected() ||
+      millis() - pollLastDataAt >= HTTP_TIMEOUT_MS ||
+      millis() - pollStartedAt >= HTTP_TIMEOUT_MS) {
+    finishPoll();
+  }
 }
 
 // ---------------------------------------------------------------- screen
@@ -608,6 +639,15 @@ void loop() {
   if (WiFi.status() == WL_CONNECTED) wifiConnecting = false;
 
   if (WiFi.status() != WL_CONNECTED) {
+    if (pollInProgress) {
+      pollClient.stop();
+      pollInProgress = false;
+      pollResultReady = false;
+    }
+    if (serverOnline) {
+      serverOnline = false;
+      shown.online = false;
+    }
     if (wifiConnecting && millis() - wifiConnectStarted >= WIFI_CONNECT_TIMEOUT_MS) {
       wifiConnecting = false;
       Serial.printf("[wifi] reconnect timed out (%s)\n", wifiStatusName(WiFi.status()));
@@ -621,11 +661,12 @@ void loop() {
 
   if (wifiPage && millis() - lastWifiPageDraw >= 1000) drawWifiScreen();
 
-  if (millis() - lastPoll >= POLL_INTERVAL_MS) {
-    lastPoll = millis();
+  servicePoll();
 
-    ScreenState next;
-    bool ok = pollServer(next);
+  if (pollResultReady) {
+    pollResultReady = false;
+    ScreenState next = pollResult;
+    bool ok = pollResultOk;
     next.online = ok;
     if (ok != serverOnline) {
       serverOnline = ok;
@@ -661,5 +702,10 @@ void loop() {
         }
       }
     }
+  }
+
+  if (!pollInProgress && !pollResultReady && millis() - lastPoll >= POLL_INTERVAL_MS) {
+    lastPoll = millis();
+    startPoll();
   }
 }
