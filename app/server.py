@@ -1838,6 +1838,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_file(STATIC_DIR / "home.html")
             if path == "/lesson":
                 return self.send_file(STATIC_DIR / "index.html")
+            if path in ("/lesson/trainees", "/lesson/trainees/"):
+                return self.send_file(STATIC_DIR / "lesson_trainees.html")
+            if path in ("/lesson/trainee", "/lesson/trainee/"):
+                return self.send_file(STATIC_DIR / "lesson_trainee.html")
             if path == "/trainee" or path.startswith("/trainee/"):  # /trainee/<id>: a trainee's own screen
                 return self.send_file(STATIC_DIR / "trainee.html")
             if path.startswith("/static/"):

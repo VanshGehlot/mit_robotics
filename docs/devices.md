@@ -30,10 +30,11 @@ If the laptop's address changes, change `SERVER_HOST` and flash again.
 
 ## On the page
 
-1. **New practice session**: a session name, a trainee and the lesson they practise.
+1. **New practice session**: a session name, a trainee and the lesson they practise. A session has one lesson; assigning a trainee to another session removes them from the previous one.
 2. Click the trainee's camera place and Wio place (or drag a device there).
-3. Open the trainee. Prev and Next (or the arrow keys) move their step. The Wio follows in under a second.
+3. Open the trainee (now at `/lesson/trainees?id=<trainee id>`). Prev and Next (or the arrow keys) move their step. The Wio follows in under a second.
 4. The buttons under "Send to the Wio" send a line with a beep.
+5. **Step recordings** (`/lesson/trainee?id=<trainee id>`) shows a grid: one card per lesson step with its teacher clip and words; click a card to move the trainee to that step.
 
 ## VQA check with Claude (A / done)
 
@@ -42,8 +43,10 @@ with the current step's description to Claude. Claude answers whether that step 
 achieved (JSON: `achieved`, `confidence`, `reason`). If `achieved` is true with
 confidence at least 0.8, the trainee moves to the next step (the Wio beeps on the step
 change and the `/devices` trainee view beeps and logs it); otherwise the result is shown
-under the live picture and nothing moves. On the last step it only reports "looks done".
-The picture is sent and dropped; nothing is saved.
+under the live picture and nothing moves. On the last step a passing check finishes the
+lesson: the Wio shows its **Done** page and beeps. The same Done page appears when the
+trainer presses Next on the last step or the trainee presses right on the Wio; Prev (or
+left on the Wio) returns to the last step. The picture is sent and dropped; nothing is saved.
 
 Needs the Anthropic SDK in `.venv` and Anthropic credentials on this laptop:
 

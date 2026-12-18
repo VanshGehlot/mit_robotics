@@ -9,8 +9,8 @@ What this module adds on top of the first version from the device team:
 
   * One reader per camera. The camera board can feed only one viewer, so this laptop
     reads the stream once and hands the frames to every page and to the hand check.
-  * A lesson per session. The trainer picks which recording a session practises; the
-    Wio and the page follow that recording, not only the one that is open in the demo.
+  * One lesson per session. A trainee attends one session at a time, and each session
+    practises one recording; assigning them to another lesson removes the old assignment.
   * A live hand check. The trainee's hands are found in the camera frames on this
     laptop (app/live_worker.py) and compared with a few plain facts about the
     teacher's hands in the same step: how many hands, how much they move. When
@@ -177,11 +177,16 @@ def load() -> dict:
                 out["steps"][tid] = {"lesson": None, "at": {"*": v}}
             elif isinstance(v, dict):
                 at = v.get("at") if isinstance(v.get("at"), dict) else {}
-                out["steps"][tid] = {
+                done = v.get("done") if isinstance(v.get("done"), dict) else {}
+                row = {
                     "lesson": v.get("lesson") if isinstance(v.get("lesson"), str) else None,
                     "at": {k: n for k, n in at.items()
                            if isinstance(k, str) and isinstance(n, int) and not isinstance(n, bool)},
                 }
+                marks = {k: True for k, mark in done.items() if isinstance(k, str) and mark is True}
+                if marks:
+                    row["done"] = marks
+                out["steps"][tid] = row
     return out
 
 
@@ -590,6 +595,7 @@ def lesson_of(rid_wanted: str) -> dict:
                 "start": start,
                 "end": end if end > start else start,
                 "description": s.get("en").strip() if isinstance(s.get("en"), str) else "",
+                "translations": {code: S.step_text(s, code) for code in S.LANGS},
                 "th": s.get("th").strip() if isinstance(s.get("th"), str) else "",
             })
     clip = recordings.media_path(rid, "clip.mp4", active)
@@ -623,9 +629,33 @@ def trainee_rid(store: dict, session, trainee_id: str) -> str:
 
 
 def set_step(store: dict, trainee_id: str, rid: str, idx: int) -> None:
-    at = progress_of(store, trainee_id)["at"]
+    row = progress_of(store, trainee_id)
+    at = row["at"]
     at.pop("*", None)
     at[rid] = idx
+    marks = row.get("done")
+    if isinstance(marks, dict):
+        marks.pop(rid, None)
+
+
+def is_done(store: dict, trainee_id: str, rid: str, total: int) -> bool:
+    """True once the trainee has finished the last step of this lesson."""
+    if total <= 0:
+        return False
+    marks = (store["steps"].get(trainee_id) or {}).get("done") or {}
+    return marks.get(rid) is True
+
+
+def set_done(store: dict, trainee_id: str, rid: str, done: bool) -> None:
+    row = progress_of(store, trainee_id)
+    marks = row.get("done")
+    if not isinstance(marks, dict):
+        marks = {}
+        row["done"] = marks
+    if done:
+        marks[rid] = True
+    else:
+        marks.pop(rid, None)
 
 
 def step_index(store: dict, trainee_id: str, total: int, rid: str) -> int:
@@ -1046,6 +1076,32 @@ def _advance_job(job: dict, live: "Live", now: float, source: str, text: str) ->
     return True
 
 
+def _finish_job(job: dict, live: "Live", now: float, source: str, text: str) -> bool:
+    """Mark the lesson done when the trainee is on its last step."""
+    trainee_id = job["trainee"]
+    rid, idx = job["rid"], job["idx"]
+    with S.LOCK:
+        acc = accounts.load()
+        if find_trainee(acc, trainee_id) is None:
+            return False
+        d = load()
+        bits = trainee_bits(d, acc, trainee_id, {})
+        total = bits["total"]
+        if bits["rid"] != rid or total <= 0 or idx < total - 1:
+            return False
+        if step_index(d, trainee_id, total, rid) != idx:
+            return False
+        set_done(d, trainee_id, rid, True)
+        save(d)
+    with _mem:
+        live.motion_cov = 0.0
+        live.motion_since = 0.0
+        live.motion_cooldown_until = now + MOTION_COOLDOWN
+        live.events.appendleft({"at": S.now_iso(), "text": text, "source": source, "level": 1})
+    notify_change()
+    return True
+
+
 def _advance_from_motion(job: dict, live: "Live", now: float) -> bool:
     idx = job["idx"]
     return _advance_job(job, live, now, "motion",
@@ -1120,10 +1176,16 @@ def _vqa_worker(job: dict, live: "Live", cam_id: str, description: str, step_no:
             }
     if res.get("ok") and achieved and conf >= vqa.CONFIDENCE:
         if step_no >= total:
+            text = f"VQA: Step {step_no} looks done ({conf:.0%}). Lesson done."
+            finished = _finish_job(job, live, time.time(), "vqa", text)
+            if not finished:
+                with _mem:
+                    live.events.appendleft({"at": S.now_iso(), "source": "vqa", "level": 1,
+                                            "text": f"VQA: Step {step_no} looks done ({conf:.0%}). Last step."})
+                notify_change()
             with _mem:
-                live.events.appendleft({"at": S.now_iso(), "source": "vqa", "level": 1,
-                                        "text": f"VQA: Step {step_no} looks done ({conf:.0%}). Last step."})
-            notify_change()
+                if live.vqa_result and live.vqa_result.get("step") == step_no:
+                    live.vqa_result["advanced"] = finished
         else:
             text = f"VQA: Step {step_no} looks done ({conf:.0%}). Moved to Step {step_no + 1}."
             advanced = _advance_job(job, live, time.time(), "vqa", text)
@@ -1433,8 +1495,10 @@ def trainee_bits(d: dict, acc: dict, tid: str, lessons: dict) -> dict:
         lessons[rid] = lesson_of(rid)
     lesson = lessons[rid]
     total = len(lesson["steps"])
+    idx = step_index(d, tid, total, rid)
     return {"session": session, "lesson": lesson, "total": total, "rid": rid, "rids": rids,
-            "lesson_number": rids.index(rid) + 1, "idx": step_index(d, tid, total, rid)}
+            "lesson_number": rids.index(rid) + 1, "idx": idx,
+            "done": is_done(d, tid, rid, total)}
 
 
 def lesson_brief(lesson: dict) -> dict:
@@ -1467,6 +1531,7 @@ def overview() -> dict:
                 person["lesson_count"] = len(bits["rids"])
                 person["step"] = idx + 1 if total else 0
                 person["total"] = total
+                person["done"] = bits["done"]
             sessions.append(view)
         trainees = [accounts.account_view(a) for a in acc["accounts"] if a.get("role") == "trainee"]
         choices = accounts.lesson_choices()
@@ -1483,6 +1548,7 @@ def overview() -> dict:
     if any(p["camera"] for v in sessions for p in v["attendees"]):
         TRACKER.ensure()
     return {"devices": devices, "sessions": sessions, "trainees": trainees, "lessons": choices,
+            "languages": [{"code": row[0], "name": row[1], "native": row[2]} for row in S.LANGUAGES],
             "tracking": TRACKER.info(), "simulated": bool(S.SIMULATED)}
 
 
@@ -1534,6 +1600,7 @@ def trainee_view(trainee_id: str) -> dict:
         "wio": wio_view,
         "wio_id": wio_id,
         "step": {"index": idx, "number": idx + 1 if total else 0, "total": total,
+                 "done": bits["done"],
                  "action": lesson["title"], "description": cur["description"], "th": cur["th"],
                  "start": cur["start"], "end": cur["end"]},
         "teacher": {"known": bool(fact.get("known")), "words": teacher_words(fact) if total else ""},
@@ -1635,13 +1702,26 @@ def _wio_out(device_id: str, fw: int, button=None, nav=None) -> dict:
             return {"assigned": False}
         bits = trainee_bits(d, acc, trainee_id, {})
         lesson, total, idx, rid = bits["lesson"], bits["total"], bits["idx"], bits["rid"]
+        done = bits["done"]
         if nav in (-1, 1) and total > 0:
-            nidx = max(0, min(total - 1, idx + nav))
-            if nidx != idx:
-                set_step(d, trainee_id, rid, nidx)
+            if done:
+                if nav == -1:   # back from the Done page to the last step
+                    set_done(d, trainee_id, rid, False)
+                    save(d)
+                    done = False
+                    moved = True
+            elif nav == 1 and idx >= total - 1:   # right on the last step: finished
+                set_done(d, trainee_id, rid, True)
                 save(d)
-                idx = nidx
+                done = True
                 moved = True
+            else:
+                nidx = max(0, min(total - 1, idx + nav))
+                if nidx != idx:
+                    set_step(d, trainee_id, rid, nidx)
+                    save(d)
+                    idx = nidx
+                    moved = True
         cam_id = (d["assignments"].get(trainee_id) or {}).get("camera")
         has_camera = bool(cam_id)
     live = live_for(trainee_id)
@@ -1664,7 +1744,16 @@ def _wio_out(device_id: str, fw: int, button=None, nav=None) -> dict:
         job = {"trainee": trainee_id, "rid": rid, "idx": idx, "total": total,
                "step_key": (lesson["rid"], idx)}
         start_vqa(job, live, cam_id, idx + 1, total, desc)
-    description = ascii_line(lesson["steps"][idx]["description"]) if total else ""
+    session = bits.get("session") or {}
+    if total:
+        step_texts = lesson["steps"][idx]
+        language = session.get("language") if session.get("language") in S.LANGS else "en"
+        selected = step_texts.get("translations", {}).get(language, "")
+        # The Wio font is Latin-only; use English where this lesson has no text in
+        # the selected language, or where the device cannot display the script.
+        description = ascii_line(selected if selected and selected.isascii() else step_texts["description"])
+    else:
+        description = ""
     if not lesson["open"]:
         description = ascii_line(lesson["why"] or "This lesson is not open.")
     out = {
@@ -1675,6 +1764,7 @@ def _wio_out(device_id: str, fw: int, button=None, nav=None) -> dict:
         "description": description,
         "step": idx + 1 if total else 0,
         "total": total,
+        "done": done,
         "rehearsal": bool(lesson["rehearsal"]),
         "alert": a["text"] if a else "",
         "alert_id": a["id"] if a else 0,
@@ -1798,20 +1888,29 @@ def act_step(handler, body: dict) -> dict:
         d = load()
         bits = trainee_bits(d, acc, trainee_id, {})
         total = bits["total"]
+        rid = bits["rid"]
         if body.get("step") is not None:
             n = number_or_none(body.get("step"))
             if n is None:
                 raise err(400, "Step must be a number")
-            idx = n - 1  # 1-based, as shown on the Wio and the page
+            idx = max(0, min(total - 1, n - 1)) if total else 0  # 1-based, as shown on the Wio and the page
+            set_step(d, trainee_id, rid, idx)
         elif body.get("delta") is not None:
             delta = number_or_none(body.get("delta"))
             if delta is None:
                 raise err(400, "Delta must be a number")
-            idx = step_index(d, trainee_id, total, bits["rid"]) + delta
+            cur = step_index(d, trainee_id, total, rid)
+            if total and delta > 0 and cur >= total - 1:
+                set_done(d, trainee_id, rid, True)      # Next past the last step: finished
+            elif bits["done"]:
+                if delta < 0:
+                    set_done(d, trainee_id, rid, False)  # back from Done to the last step
+                    set_step(d, trainee_id, rid, total - 1)
+            else:
+                idx = max(0, min(total - 1, cur + delta)) if total else 0
+                set_step(d, trainee_id, rid, idx)
         else:
             raise err(400, "Say step or delta")
-        idx = max(0, min(total - 1, idx)) if total else 0
-        set_step(d, trainee_id, bits["rid"], idx)
         save(d)
     with _mem:
         _requests.pop(trainee_id, None)  # the trainer has looked
@@ -1820,9 +1919,8 @@ def act_step(handler, body: dict) -> dict:
 
 
 def act_lesson(handler, body: dict) -> dict:
-    """The trainer sets which recordings a session practises, in order.
-    Send "recording_ids" (a list), or "recording_id" for a list of one. "" is the
-    lesson open in the demo. Each trainee keeps their place in every lesson."""
+    """Assign one recording to the session's trainees.
+    Send "recording_id", or a one-item "recording_ids" list for older clients."""
     sid = body.get("session_id")
     if not isinstance(sid, str) or not sid:
         raise err(400, "Say which session")
@@ -1831,10 +1929,9 @@ def act_lesson(handler, body: dict) -> dict:
         rids = [body.get("recording_id")]
     if not isinstance(rids, list) or not rids or not all(isinstance(r, str) for r in rids):
         raise err(400, "Say which lesson")
-    seen = []
-    for r in (accounts.pin(r) for r in rids):
-        if r not in seen:
-            seen.append(r)
+    if len(rids) != 1:
+        raise err(400, "A session can have only one lesson")
+    seen = [accounts.pin(rids[0])]
     with S.LOCK:
         for r in seen:
             if r:

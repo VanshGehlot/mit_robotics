@@ -10,6 +10,8 @@
   const detail = { id: null, data: null, stepKey: "", range: null, live: null, stepsSig: "", nudgesDone: false, motionBeepAt: undefined };
   let draggingKind = null;  // "camera" | "wio" while a device chip is being dragged
   let pollGen = 0;
+  // /devices is the overview; /lesson/trainees?id=<trainee> is one trainee's page.
+  const DETAIL_PAGE = /^\/lesson\/trainees?\/?$/.test(location.pathname);
   let audioCtx = null;
 
   // A short beep on this laptop when the hand path moves the trainee to the next step.
@@ -203,37 +205,44 @@
       lesson.steps ? `${lesson.steps} steps` : "",
     ].filter(Boolean).join(", ");
 
-    // The session's lessons, in order. Each trainee keeps their place in every one.
+    // One assigned lesson per session. Choosing another replaces the old assignment.
     const all = state.overview.lessons || [];
     const openNow = all.find((l) => l.active);
     const titleOf = (rid) => rid ? ((all.find((l) => l.id === rid) || {}).title || "Untitled")
       : `The demo's lesson right now${openNow ? ` (${openNow.title})` : ""}`;
     const rids = s.recording_ids && s.recording_ids.length ? s.recording_ids : [s.recording_id || ""];
-    const setLessons = async (next, ctl) => {
+    const setLesson = async (rid, ctl) => {
       ctl.disabled = true;
       try {
-        applyOverview(await api("POST", "/api/devices/lesson", { session_id: s.id, recording_ids: next }), true);
+        applyOverview(await api("POST", "/api/devices/lesson", { session_id: s.id, recording_id: rid }), true);
         clearErr();
       } catch (err) { ctl.disabled = false; showErr(err); }
     };
-    const chips = el("ol", { class: "lesson-list" });
-    rids.forEach((rid, i) => {
-      const li = el("li", {}, el("b", { text: String(i + 1) }), el("span", { text: titleOf(rid) }));
-      if (rids.length > 1) {
-        const x = el("button", { class: "x", type: "button", title: "Take this lesson out of the session", "aria-label": `Remove ${titleOf(rid)}` }, "\u00d7");
-        x.addEventListener("click", (e) => { e.stopPropagation(); setLessons(rids.filter((r) => r !== rid), x); });
-        li.append(x);
-      }
-      chips.append(li);
+    const assigned = rids[0] || "";
+    const select = el("select", { "aria-label": "Lesson assigned to this session" });
+    if (!all.some((l) => l.id === assigned)) select.append(el("option", { value: assigned, text: titleOf(assigned) }));
+    for (const l of all) select.append(el("option", { value: l.id, text: l.title }));
+    select.value = assigned;
+    select.addEventListener("change", () => setLesson(select.value, select));
+    const pick = el("div", { class: "lesson-pick" }, el("span", { text: "Lesson for everyone in this session" }), select);
+
+    const language = el("select", { "aria-label": "Language for Wio steps in this session" });
+    for (const l of state.overview.languages || []) {
+      language.append(el("option", { value: l.code, text: `${l.name} · ${l.native}` }));
+    }
+    language.value = s.language || "en";
+    language.addEventListener("change", async () => {
+      language.disabled = true;
+      try {
+        await api("POST", "/api/sessions/language", {
+          trainer_id: s.trainer_id, session_id: s.id, language: language.value,
+        });
+        applyOverview(await api("GET", "/api/devices"), true);
+        clearErr();
+      } catch (err) { language.value = s.language || "en"; showErr(err); }
+      finally { language.disabled = false; }
     });
-    const select = el("select", { "aria-label": "Add a lesson to this session" });
-    select.append(el("option", { value: "-", text: "+ Add a lesson" }));
-    if (!rids.includes("")) select.append(el("option", { value: "", text: titleOf("") }));
-    for (const l of all) if (!rids.includes(l.id)) select.append(el("option", { value: l.id, text: l.title }));
-    select.value = "-";
-    select.addEventListener("change", () => { if (select.value !== "-") setLessons(rids.concat([select.value]), select); });
-    const pick = el("div", { class: "lesson-pick" }, el("span", { text: rids.length > 1 ? "Lessons they practise, in order" : "Lesson they practise" }),
-      chips, select.options.length > 1 ? select : null);
+    const languagePick = el("div", { class: "lesson-pick" }, el("span", { text: "Wio step language for this session" }), language);
 
     const tags = el("p", { class: "meta" }, meta);
     if (lesson.open === false) tags.append(" ", el("span", { class: "tag rose", text: lesson.why || "Not open" }));
@@ -263,21 +272,21 @@
     return el("div", { class: "card session-card" },
       el("div", { class: "session-head" },
         el("div", {}, el("h2", { text: s.title || "Untitled session" }), tags),
-        pick),
+        pick, languagePick),
       choices.length ? addRow : null,
       list);
   }
 
   function attendeeRow(p) {
     const row = el("li", { class: "trainee-row", tabindex: "0", role: "link", title: "Open this trainee" });
-    const open = () => { location.hash = "trainee=" + encodeURIComponent(p.id); };
+    const open = () => { location.href = "/lesson/trainees?id=" + encodeURIComponent(p.id); };
     row.addEventListener("click", open);
     row.addEventListener("keydown", (e) => {
       if (e.target === row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); open(); }
     });
     const who = el("div", { class: "who" }, el("b", { text: p.name || p.id }));
     if (p.lesson_count > 1) who.append(el("span", { class: "step-pill", title: p.lesson_title || "", text: `Lesson ${p.lesson_number} of ${p.lesson_count}` }));
-    if (p.total) who.append(el("span", { class: "step-pill", text: `Step ${p.step} of ${p.total}` }));
+    if (p.total) who.append(el("span", { class: "step-pill", text: p.done ? "Done" : `Step ${p.step} of ${p.total}` }));
     if (p.camera && p.camera_online && p.status && p.status.code !== "wait") {
       who.append(el("span", { class: "step-pill", "data-level": p.status.level, text: p.status.text }));
     }
@@ -350,8 +359,8 @@
   }
 
   // One form makes a trainer, a trainee and a session, so a table can start in one step.
-  $("quick-open").addEventListener("click", () => { $("quick").hidden = !$("quick").hidden; });
-  $("quick").addEventListener("submit", async (e) => {
+  if ($("quick-open")) $("quick-open").addEventListener("click", () => { $("quick").hidden = !$("quick").hidden; });
+  if ($("quick")) $("quick").addEventListener("submit", async (e) => {
     e.preventDefault();
     $("quick-go").disabled = true;
     try {
@@ -381,8 +390,9 @@
   }
 
   function updateStepButtons(d) {
-    $("step-prev").disabled = !d.step.total || d.step.index <= 0;
-    $("step-next").disabled = !d.step.total || d.step.index >= d.step.total - 1;
+    const st = d.step;
+    $("step-prev").disabled = !st.total || (!st.done && st.index <= 0);
+    $("step-next").disabled = !st.total || !!st.done;   // Next on the last step finishes the lesson
   }
 
   function playExpert() {
@@ -399,7 +409,7 @@
     showTracking(d.tracking);
     $("detail-name").textContent = d.trainee.name || d.trainee.id;
     $("detail-session").textContent = d.session ? d.session.title : "Not in a session yet";
-    $("detail-step").textContent = st.total ? `Step ${st.number} of ${st.total}` : "No steps";
+    $("detail-step").textContent = st.total ? (st.done ? `Done - all ${st.total} steps` : `Step ${st.number} of ${st.total}`) : "No steps";
     $("action-title").textContent = st.action || "Lesson";
     $("step-desc").textContent = st.description || (d.lesson.open ? "This step has no words yet." : "");
     $("step-th").textContent = st.th || "";
@@ -409,6 +419,7 @@
     $("teacher-words").textContent = d.teacher.words || "";
     updateStepButtons(d);
     $("detail-screen").href = `/trainee/${encodeURIComponent(d.trainee.id)}`;
+    if ($("detail-grid-link")) $("detail-grid-link").href = `/lesson/trainee?id=${encodeURIComponent(d.trainee.id)}`;
     const pickLesson = $("detail-lesson");
     const plan = d.lessons || [];
     pickLesson.hidden = plan.length < 2;
@@ -432,14 +443,14 @@
         + (wio && wio.online && !wio.new_firmware ? ". Older firmware: messages show, without a beep." : "")
       : "No Wio Terminal with this trainee yet, so messages have nowhere to go.";
 
-    const stepsSig = JSON.stringify(d.steps) + st.index;
+    const stepsSig = JSON.stringify(d.steps) + st.index + (st.done ? "done" : "");
     if (stepsSig !== detail.stepsSig) {
       detail.stepsSig = stepsSig;
       const list = $("steps");
       list.textContent = "";
       d.steps.forEach((s, i) => {
         list.append(el("li", {
-          class: i === st.index ? "on" : "", title: "Go to this step",
+          class: !st.done && i === st.index ? "on" : "", title: "Go to this step",
           onclick: () => changeStep({ step: s.number }),
         }, el("b", { text: String(s.number) }), el("span", { text: s.description || "No words yet" })));
       });
@@ -507,7 +518,7 @@
     status.dataset.level = String((live.status && live.status.level) || 0);
     $("status-text").textContent = d && !d.camera_id ? "No camera with this trainee" : live.status.text;
     $("wio-text").textContent = live.alert ? live.alert.text
-      : d && d.wio_id ? (d.step.total ? `Step ${d.step.number} of ${d.step.total}: ${d.step.description}` : "No step to show")
+      : d && d.wio_id ? (d.step.total ? (d.step.done ? `Done: all ${d.step.total} steps finished` : `Step ${d.step.number} of ${d.step.total}: ${d.step.description}`) : "No step to show")
         : "No Wio Terminal";
     const seen = Math.round((live.seen || 0) * 100);
     $("trainee-words").textContent = !d || !d.camera_id ? ""
@@ -561,8 +572,10 @@
       note = `Step ${step.number || "?"} has no teacher hand path in hands.json, so it cannot auto-advance on movement.`;
     } else if (m.auto === false) {
       note = `Auto-advance is off. Match to Step ${step.number || "?"}: ${covPct}% (needs ${thrPct}%).`;
+    } else if (step.total && step.done) {
+      note = "Lesson done — all steps finished.";
     } else if (step.total && step.number >= step.total) {
-      note = `Last step — nothing after Step ${step.number} to advance to.`;
+      note = `Last step — finish it with Next, right on the Wio, or a passing VQA check.`;
     } else {
       note = `Matches ${covPct}% of Step ${step.number || "?"}'s teacher hand path. Needs ${thrPct}% for `
         + `${Number(m.hold || 0.35).toFixed(2)} s to advance to Step ${(step.number || 0) + 1}.`;
@@ -867,8 +880,8 @@
 
   function showOverview() {
     Object.assign(detail, { id: null, data: null, stepKey: "", range: null, live: null, stepsSig: "" });
-    $("detail").hidden = true;
-    $("overview").hidden = false;
+    if ($("detail")) $("detail").hidden = true;
+    if ($("overview")) $("overview").hidden = false;
     stopMedia();
     state.sig = "";
     overviewLoop();
@@ -894,73 +907,88 @@
       $("live-img").hidden = true;
     }
     detail.id = id;
-    $("overview").hidden = true;
-    $("detail").hidden = false;
+    if ($("overview")) $("overview").hidden = true;
+    if ($("detail")) $("detail").hidden = false;
     detailLoop(id);
   }
 
   function route() {
+    if (DETAIL_PAGE || !$("overview")) return;
     clearErr();
+    // Old links (/devices#trainee=<id>) go to the new page.
     const id = detailIdFromHash();
-    if (id) showDetail(id);
-    else showOverview();
+    if (id) {
+      location.replace("/lesson/trainees?id=" + encodeURIComponent(id));
+      return;
+    }
+    showOverview();
   }
 
-  $("detail-back").addEventListener("click", () => { location.hash = ""; });
-  $("step-prev").addEventListener("click", () => changeStep({ delta: -1 }));
-  $("step-next").addEventListener("click", () => changeStep({ delta: 1 }));
-  $("detail-lesson").addEventListener("change", async () => {
-    const pick = $("detail-lesson");
-    if (!detail.id) return;
-    pick.disabled = true;
-    try {
-      renderDetail(await api("POST", "/api/devices/trainee/lesson", { trainee_id: detail.id, recording_id: pick.value }));
+  if (DETAIL_PAGE) {
+    $("detail-back").addEventListener("click", () => { location.href = "/devices"; });
+    $("step-prev").addEventListener("click", () => changeStep({ delta: -1 }));
+    $("step-next").addEventListener("click", () => changeStep({ delta: 1 }));
+    $("detail-lesson").addEventListener("change", async () => {
+      const pick = $("detail-lesson");
+      if (!detail.id) return;
+      pick.disabled = true;
+      try {
+        renderDetail(await api("POST", "/api/devices/trainee/lesson", { trainee_id: detail.id, recording_id: pick.value }));
+        playExpert();
+        clearErr();
+      } catch (e) { showErr(e); }
+      pick.disabled = false;
+      pick.blur();
+    });
+    $("show-points").addEventListener("change", drawHands);
+    $("request-clear").addEventListener("click", async () => {
+      if (!detail.id) return;
+      try { await api("POST", "/api/devices/ack", { trainee_id: detail.id }); $("request").hidden = true; } catch (e) { showErr(e); }
+    });
+    $("send-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const text = $("send-text").value.trim();
+      if (!text) return;
+      nudge({ text });
+      $("send-text").value = "";
+    });
+    document.addEventListener("keydown", (e) => {
+      if (!detail.id || e.metaKey || e.ctrlKey || e.altKey || ["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName)) return;
+      if (e.key === "ArrowRight") { e.preventDefault(); if (!$("step-next").disabled) changeStep({ delta: 1 }); }
+      if (e.key === "ArrowLeft") { e.preventDefault(); if (!$("step-prev").disabled) changeStep({ delta: -1 }); }
+    });
+    window.addEventListener("resize", drawHands);
+
+    // If the camera's picture stops, ask for it again.
+    $("live-img").addEventListener("error", () => {
+      const img = $("live-img");
+      const src = img.dataset.src;
+      if (!src) return;
+      setTimeout(() => { if (img.dataset.src === src) img.src = src + "&t=" + Date.now(); }, 1500);
+    });
+
+    const video = $("expert-video");
+    video.muted = true;
+    video.addEventListener("loadedmetadata", () => {
+      if (detail.range) {
+        try { video.currentTime = detail.range.start; } catch (e) { /* ignore */ }
+      }
       playExpert();
-      clearErr();
-    } catch (e) { showErr(e); }
-    pick.disabled = false;
-    pick.blur();
-  });
-  $("show-points").addEventListener("change", drawHands);
-  $("request-clear").addEventListener("click", async () => {
-    if (!detail.id) return;
-    try { await api("POST", "/api/devices/ack", { trainee_id: detail.id }); $("request").hidden = true; } catch (e) { showErr(e); }
-  });
-  $("send-form").addEventListener("submit", (e) => {
-    e.preventDefault();
-    const text = $("send-text").value.trim();
-    if (!text) return;
-    nudge({ text });
-    $("send-text").value = "";
-  });
-  document.addEventListener("keydown", (e) => {
-    if (!detail.id || e.metaKey || e.ctrlKey || e.altKey || ["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName)) return;
-    if (e.key === "ArrowRight") { e.preventDefault(); if (!$("step-next").disabled) changeStep({ delta: 1 }); }
-    if (e.key === "ArrowLeft") { e.preventDefault(); if (!$("step-prev").disabled) changeStep({ delta: -1 }); }
-  });
-  window.addEventListener("hashchange", route);
-  window.addEventListener("resize", drawHands);
+    });
+    video.addEventListener("timeupdate", keepLooping);
+    video.addEventListener("click", () => { if (video.paused) playExpert(); else video.pause(); });
+    setInterval(keepLooping, 100);
 
-  // If the camera's picture stops, ask for it again.
-  $("live-img").addEventListener("error", () => {
-    const img = $("live-img");
-    const src = img.dataset.src;
-    if (!src) return;
-    setTimeout(() => { if (img.dataset.src === src) img.src = src + "&t=" + Date.now(); }, 1500);
-  });
-
-  const video = $("expert-video");
-  video.muted = true;
-  video.addEventListener("loadedmetadata", () => {
-    if (detail.range) {
-      try { video.currentTime = detail.range.start; } catch (e) { /* ignore */ }
+    watchChanges();
+    clearErr();
+    const id = new URLSearchParams(location.search).get("id") || "";
+    if (id) showDetail(id);
+    else {
+      $("detail").hidden = false;
+      showErr(new Error("Say which trainee: add ?id=<trainee id> to this address."));
     }
-    playExpert();
-  });
-  video.addEventListener("timeupdate", keepLooping);
-  video.addEventListener("click", () => { if (video.paused) playExpert(); else video.pause(); });
-  setInterval(keepLooping, 100);
-
-  watchChanges();
-  route();
+  } else {
+    window.addEventListener("hashchange", route);
+    route();
+  }
 })();

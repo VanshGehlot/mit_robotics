@@ -11,7 +11,7 @@
     || new URLSearchParams(location.search).get("id") || "";
   let stepKey = "";
   let range = { start: 0, end: 0 };
-  let step = { index: 0, total: 0 };
+  let step = { index: 0, total: 0, done: false };
   let moving = false;
 
   async function get(path) {
@@ -43,8 +43,8 @@
     $("rehearsal").hidden = !(L.open && L.rehearsal);
     $("locked").hidden = L.open;
     $("locked").textContent = L.open ? "" : (L.why || "This lesson is not open.");
-    $("step-no").textContent = st.total ? `Step ${st.number} of ${st.total}` : "";
-    $("desc").textContent = st.total ? (st.description || "This step has no words yet.") : (L.open ? "This lesson has no steps yet." : "");
+    $("step-no").textContent = st.total ? (st.done ? `Done — all ${st.total} steps` : `Step ${st.number} of ${st.total}`) : "";
+    $("desc").textContent = st.total ? (st.done ? "All steps finished." : (st.description || "This step has no words yet.")) : (L.open ? "This lesson has no steps yet." : "");
     $("desc-th").textContent = st.th || "";
 
     const a = d.live && d.live.alert;
@@ -69,9 +69,9 @@
       video.load();
     }
     range = { start: Number(st.start) || 0, end: Number(st.end) || 0 };
-    step = { index: Number(st.index) || 0, total: Number(st.total) || 0 };
+    step = { index: Number(st.index) || 0, total: Number(st.total) || 0, done: !!st.done };
     updateNav();
-    const key = `${L.rid}:${st.index}:${d.clip_url || ""}`;
+    const key = `${L.rid}:${st.index}:${st.done ? 1 : 0}:${d.clip_url || ""}`;
     if (key !== stepKey) {
       stepKey = key;
       if (video.readyState >= 1) seekAndPlay();
@@ -81,8 +81,8 @@
   function updateNav() {
     const has = step.total > 0;
     $("step-nav").hidden = !has;
-    $("step-back").disabled = moving || !has || step.index <= 0;
-    $("step-next").disabled = moving || !has || step.index >= step.total - 1;
+    $("step-back").disabled = moving || !has || (!step.done && step.index <= 0);
+    $("step-next").disabled = moving || !has || step.done;   // Next on the last step finishes
   }
 
   async function move(delta) {

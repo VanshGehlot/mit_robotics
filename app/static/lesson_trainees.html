@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MueKru: trainee</title>
+<link rel="stylesheet" href="/static/fonts.css">
+<link rel="stylesheet" href="/static/devices.css">
+</head>
+<body>
+  <header class="bar">
+    <a class="brand" href="/"><b>MueKru</b> <span lang="th">มือครู</span></a>
+    <span class="local"><i id="track-dot"></i><span id="track-note">Trainee</span></span>
+    <nav class="bar-actions">
+      <a class="pill ghost" href="/devices">Room devices</a>
+      <a class="pill ghost" href="/">Recordings</a>
+      <a class="pill ghost" href="/accounts">Trainee sessions</a>
+      <a class="pill ghost" href="/lesson">Open the demo</a>
+    </nav>
+  </header>
+
+  <main id="main">
+    <p class="err" id="err" role="alert"></p>
+
+    <section id="detail" hidden>
+      <button class="back" type="button" id="detail-back">Room devices</button>
+      <div class="detail-head">
+        <div>
+          <p class="kicker" id="detail-session"></p>
+          <h1 class="page-title" id="detail-name"></h1>
+        </div>
+        <div class="step-controls">
+          <select id="detail-lesson" aria-label="Lesson this trainee is on" hidden></select>
+          <a class="btn small ghost" id="detail-screen" target="_blank" rel="noopener" title="The trainee's own screen">Trainee screen</a>
+          <button class="btn small ghost" type="button" id="step-prev">Prev</button>
+          <span class="step-badge" id="detail-step">Step</span>
+          <button class="btn small" type="button" id="step-next">Next</button>
+        </div>
+      </div>
+
+      <p class="tag-line" id="rehearsal" hidden>Rehearsal. His answers for this recording are not in yet.</p>
+      <p class="lock-line" id="locked" hidden></p>
+
+      <div class="request" id="request" hidden>
+        <b id="request-text"></b>
+        <button class="btn small ghost" type="button" id="request-clear">Seen</button>
+      </div>
+
+      <div class="status" id="status" data-level="0">
+        <div>
+          <p class="status-k">Hand check</p>
+          <p class="status-text" id="status-text">Waiting for the camera</p>
+        </div>
+        <div class="status-wio">
+          <p class="status-k">On the Wio now</p>
+          <p class="status-wio-text" id="wio-text"></p>
+        </div>
+      </div>
+
+      <div class="pair">
+        <div class="card media-card">
+          <h2>Teacher</h2>
+          <div class="media-box">
+            <video id="expert-video" muted loop playsinline preload="auto"></video>
+          </div>
+          <p class="small muted" id="expert-range"></p>
+          <p class="fact" id="teacher-words"></p>
+        </div>
+        <div class="card media-card">
+          <div class="media-title">
+            <h2>Trainee, live</h2>
+            <label class="toggle"><input type="checkbox" id="show-points" checked> Show hand points</label>
+          </div>
+          <div class="media-box" id="live-box">
+            <img id="live-img" alt="Trainee live camera" hidden>
+            <canvas id="live-overlay"></canvas>
+            <p class="placeholder" id="live-note">No camera assigned</p>
+          </div>
+          <div class="motion-readout" id="motion-readout" data-state="idle" aria-live="polite">
+            <div class="motion-top">
+              <span class="motion-label">Hand-movement match accuracy</span>
+              <b class="motion-pct" id="motion-pct">—</b>
+            </div>
+            <div class="motion-bar" aria-hidden="true"><i id="motion-fill"></i><s id="motion-mark"></s></div>
+            <p class="motion-note" id="motion-note">Waiting for the hand check.</p>
+            <p class="vqa-line" id="vqa-line">VQA (Claude): —</p>
+          </div>
+          <p class="small muted">Live only. No picture and no hand point is saved.</p>
+          <p class="fact" id="trainee-words"></p>
+        </div>
+      </div>
+
+      <div class="lower">
+        <div class="card">
+          <h2 id="action-title"></h2>
+          <p class="step-desc" id="step-desc"></p>
+          <p class="step-th" id="step-th" lang="th"></p>
+          <ol class="steps" id="steps"></ol>
+        </div>
+        <div class="card">
+          <h2>Send to the Wio</h2>
+          <div class="nudges" id="nudges"></div>
+          <form class="send" id="send-form">
+            <input id="send-text" maxlength="60" placeholder="A short line in English letters" autocomplete="off">
+            <button class="btn small" type="submit">Send</button>
+          </form>
+          <p class="assign-note muted" id="assign-note"></p>
+          <h2 class="events-title">Last messages</h2>
+          <ul class="events" id="events"></ul>
+        </div>
+      </div>
+    </section>
+  </main>
+<script src="/static/devices.js"></script>
+</body>
+</html>

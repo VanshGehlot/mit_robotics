@@ -543,6 +543,10 @@ def view(rid: str) -> dict:
         if clip.is_file() and not duration:
             info = probe(clip)
             duration = info["duration_s"] if info else None
+        if not duration:
+            # Manual step times can be entered against the uploaded source before FFmpeg
+            # has made the lesson clip. Playback and publishing still need clip.mp4.
+            duration = (rec.get("upload") or {}).get("duration_s")
         ok, missing = consent_state(rec)
         job = rec.get("job")
         busy = isinstance(job, dict) and job.get("state") == "running"
@@ -1256,11 +1260,20 @@ def put_rec(rid: str, body: dict) -> dict:
 def put_steps(rid: str, body: dict) -> dict:
     with S.LOCK:
         aid = active_id()
+        rec = load_rec(rid)
         labels = read_labels(rid, aid)
-        if labels is None:
-            raise err(409, "Cut the clip first")
         clip = media_path(rid, "clip.mp4", aid)
-        duration = (labels.get("clip") or {}).get("duration_s") or (probe(clip) or {}).get("duration_s") or 0
+        duration = ((labels or {}).get("clip") or {}).get("duration_s") or 0
+        if clip.is_file() and not duration:
+            duration = (probe(clip) or {}).get("duration_s") or 0
+        if not duration:
+            duration = (rec.get("upload") or {}).get("duration_s") or 0
+        if labels is None:
+            if not rec.get("upload") or not duration:
+                raise err(409, "Upload a readable video before adding steps")
+            labels = new_labels(rec, float(duration))
+        if not duration:
+            raise err(409, "Could not read the video duration")
         steps_in = body.get("steps")
         if isinstance(steps_in, list) and not steps_in:
             steps = []

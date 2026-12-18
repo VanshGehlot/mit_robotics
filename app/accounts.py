@@ -51,14 +51,11 @@ def load() -> dict:
     sessions = [s for s in (d.get("sessions") or []) if isinstance(s, dict) and s.get("id")]
     out = {"accounts": accounts, "sessions": sessions}
     changed = False
-    for s in sessions:  # older sessions may still say "the lesson open in the demo": pin it once
+    for s in sessions:  # pin legacy demo lessons and collapse old multi-lesson sessions
         rids = session_lessons(s)
-        if "" in rids:
-            pinned = []
-            for r in (pin(r) for r in rids):
-                if r not in pinned:
-                    pinned.append(r)
-            s["recording_ids"], s["recording_id"] = pinned, pinned[0]
+        pinned = pin(rids[0])
+        if len(rids) != 1 or rids[0] != pinned or s.get("recording_ids") != [pinned] or s.get("recording_id") != pinned:
+            s["recording_ids"], s["recording_id"] = [pinned], pinned
             changed = True
     if changed:
         save(out)
@@ -106,15 +103,15 @@ def lesson_title(rid: str) -> str:
 
 
 def session_lessons(s) -> list:
-    """The session's lessons in order. "" means the lesson open in the demo.
-    Older sessions have only "recording_id"; that is a list of one."""
+    """The one lesson assigned to a session. "" means the lesson open in the demo.
+    Older sessions may have a recording_ids list; use its first lesson."""
     if not isinstance(s, dict):
         return [""]
     rids = s.get("recording_ids")
     if isinstance(rids, list):
         out = [r for r in rids if isinstance(r, str)]
         if out:
-            return out
+            return out[:1]
     return [s.get("recording_id") or ""]
 
 
@@ -131,6 +128,7 @@ def session_view(s: dict) -> dict:
         "recording_id": s.get("recording_id") or "",
         "recording_title": lesson_title(s.get("recording_id") or ""),
         "recording_ids": session_lessons(s),
+        "language": s.get("language") if s.get("language") in S.LANGS else "en",
         "lessons": [{"id": r, "title": lesson_title(r)} for r in session_lessons(s)],
         "created": s.get("created"),
         "attendees": people,
@@ -245,6 +243,28 @@ def rename_session(body: dict) -> dict:
         return session_view(session)
 
 
+def set_session_language(body: dict) -> dict:
+    sid, language = body.get("session_id"), body.get("language")
+    trainer_id = body.get("trainer_id")
+    if not isinstance(sid, str) or not sid:
+        raise err(400, "Say which session")
+    if language not in S.LANGS:
+        raise err(400, "Pick a language from the list")
+    with S.LOCK:
+        d = load()
+        trainer = find_account(d, trainer_id) if isinstance(trainer_id, str) else None
+        if trainer is None or trainer.get("role") != "trainer":
+            raise err(403, "Only the trainer who created it can change the language")
+        session = next((s for s in d["sessions"] if s.get("id") == sid), None)
+        if session is None:
+            raise err(404, "No such session")
+        if session.get("trainer_id") != trainer["id"]:
+            raise err(403, "Only the trainer who created it can change the language")
+        session["language"] = language
+        save(d)
+        return session_view(session)
+
+
 def delete_session(body: dict) -> dict:
     sid = body.get("id")
     trainer_id = body.get("trainer_id")
@@ -308,6 +328,8 @@ def route(method: str, path: str, body: dict) -> dict:
         return add_session(body)
     if path == "/api/sessions/title":
         return rename_session(body)
+    if path == "/api/sessions/language":
+        return set_session_language(body)
     if path == "/api/sessions/delete":
         return delete_session(body)
     if path == "/api/sessions/attend":

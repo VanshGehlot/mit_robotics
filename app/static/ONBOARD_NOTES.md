@@ -45,9 +45,12 @@ Server side lives in `app/recordings.py`; this page only calls `/api/rec...`.
 |---|---|---|---|
 | 1 Video | `viewUpload` (no rec) / `viewVideo` (`#title`, one player, no speed) | `ready.clip` and a title | `POST /api/rec/upload?name=` (raw body), `PUT /api/rec/<id> {title}` on change. The whole upload is prepared as the clip (`POST /api/rec/<id>/clip` from 0 to its length, no stereo crop). A title typed before the file is saved with the upload. Original: shows the clip and the title. |
 | 2 Consent | `viewConsent` (`#c-by #c-on #c-signed`, `.tri[data-q]`, `#c-name`, `#c-share`, `#c-owned #c-private`, `#c-status`, `#c-log`) | `consent_confirmed` + both checks | `PUT /api/rec/<id> {worker / consent / checks}` per field |
-| 3 Hands | `viewHands` (`#btn-hands`, `#hands-result`) | `ready.hands` | `POST /api/rec/<id>/hands`, `GET /api/rec/<id>/hands` for the overlay |
-| 4 Steps | `viewSteps` (`#draft-agree #btn-draft`, `#srows`, `#btn-add-step #btn-save-steps`, `#steps-err`) | every step approved | `POST /api/rec/<id>/draft {confirm:true}`, `PUT /api/rec/<id>/steps {steps}` |
-| 5 Ready | `viewReady` (`#ready-list`, `#btn-activate`, `#btn-switch-back`, `#btn-delete`) | `active` | `POST /api/rec/<id>/activate`, `POST /api/rec/original/activate`, `POST /api/rec/<id>/delete` |
+| 3 Hands (optional) | `viewHands` (`#btn-hands`, `#hands-result`) | clip ready; detection may be skipped | `POST /api/rec/<id>/hands`, `GET /api/rec/<id>/hands` for the overlay |
+| 4 Languages | `viewLanguages` | a lesson language is chosen | `POST /api/rec/<id>/languages {languages}` |
+| 5 Transcribe (optional) | `viewTranscribe` (`#draft-agree #btn-draft`) | clip ready; AI drafting may be skipped | `POST /api/rec/<id>/draft {confirm:true}` |
+| 6 Check | `viewSteps` (`#srows`, `#btn-add-step #btn-save-steps`, `#steps-err`) | every step exists and is approved; steps can be added manually | `PUT /api/rec/<id>/steps {steps}` |
+| 7 Review | `viewReview` | lesson can be activated | review the learner's lesson view |
+| 8 Ready | `viewReady` (`#ready-list`, `#btn-activate`, `#btn-switch-back`, `#btn-delete`) | `active` | `POST /api/rec/<id>/activate`, `POST /api/rec/original/activate`, `POST /api/rec/<id>/delete` |
 
 Step editor: rows stay sorted by start time, because the server sorts by start on save (so there is
 no move up/down). Unknown step fields are kept. Changing Thai text sets `th_status` back to "draft".

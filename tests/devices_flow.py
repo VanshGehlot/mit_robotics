@@ -136,6 +136,20 @@ try:
     call("POST", "/api/devices/step", {"trainee_id": tid, "step": 1})
     check("the trainer can jump to a step", wio()["step"] == 1)
 
+    call("POST", "/api/devices/step", {"trainee_id": tid, "step": total})
+    w = wio({"nav": 1})
+    check("right on the last step finishes the lesson (Done page on the Wio)",
+          w.get("done") is True and w["step"] == total, f"done={w.get('done')} step={w.get('step')}/{w.get('total')}")
+    w = wio({"nav": -1})
+    check("left on the Done page goes back to the last step", w.get("done") is False and w["step"] == total)
+    call("POST", "/api/devices/step", {"trainee_id": tid, "delta": 1})
+    check("Next on the last step finishes the lesson", wio().get("done") is True)
+    call("POST", "/api/devices/step", {"trainee_id": tid, "delta": -1})
+    w = wio()
+    check("Prev on the Done page goes back to the last step", w.get("done") is False and w["step"] == total)
+    call("POST", "/api/devices/step", {"trainee_id": tid, "step": 1})
+    check("choosing a step clears Done", wio().get("done") is False and wio()["step"] == 1)
+
     snap = urllib.request.urlopen(BASE + "/api/devices/snapshot?id=cam-t", timeout=8).read()
     check("this laptop passes the camera's picture on", snap[:2] == b"\xff\xd8" and len(snap) > 2000, f"{len(snap)} bytes")
     r1 = urllib.request.urlopen(BASE + "/api/devices/stream?id=cam-t", timeout=8)

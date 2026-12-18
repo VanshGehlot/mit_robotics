@@ -1,6 +1,16 @@
 {
   "samples": [
     {
+      "file": "sewing.mp4",
+      "poster": "sewing.jpg",
+      "title": "Sewing along a seam",
+      "kind": "Textile craft",
+      "seconds": 33,
+      "bytes": 17115769,
+      "sha256": "3b7bc1574e30a333d7c28ed5b3641b7b22afd19a4289f7e75fa642fcd2d3f1a7",
+      "prebaked": "sewing"
+    },
+    {
       "file": "sequin-embroidery.mp4",
       "poster": "sequin-embroidery.jpg",
       "title": "Sequin embroidery",

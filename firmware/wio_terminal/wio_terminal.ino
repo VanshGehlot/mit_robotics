@@ -62,6 +62,7 @@ struct ScreenState {
   int alertId = 0;     // changes with every new line, so the buzzer sounds once
   int alertLevel = 0;  // 1 hint, 2 problem, 3 praise
   bool rehearsal = false;
+  bool done = false;   // the trainee has finished the last step of this lesson
 };
 
 WiFiClient pollClient;
@@ -378,6 +379,7 @@ void finishPoll() {
     jsonInt(body, "alert_id", pollResult.alertId);
     jsonInt(body, "alert_level", pollResult.alertLevel);
     jsonBool(body, "rehearsal", pollResult.rehearsal);
+    jsonBool(body, "done", pollResult.done);
     pollResultOk = true;
     if (pollSendingButton) pendingButton = "";
     if (pollSendingNav) pendingNav = 0;
@@ -445,6 +447,34 @@ void drawWrapped(const String& text, int x, int y, int maxW, int lineH, int maxL
   }
 }
 
+// Shown once the trainee has finished the last step of the lesson.
+void drawDoneScreen(const ScreenState& s) {
+  tft.fillScreen(TFT_BLACK);
+  tft.setTextDatum(MC_DATUM);
+
+  // a green badge with a white tick
+  const int cx = 160, cy = 82, r = 34;
+  tft.fillCircle(cx, cy, r, TFT_DARKGREEN);
+  for (int w = -3; w <= 3; w++) {
+    tft.drawLine(cx - 16, cy + w, cx - 4, cy + 12 + w, TFT_WHITE);
+    tft.drawLine(cx - 4, cy + 12 + w, cx + 18, cy - 12 + w, TFT_WHITE);
+  }
+
+  tft.setTextSize(4);
+  tft.setTextColor(TFT_GREEN, TFT_BLACK);
+  tft.drawString("DONE", cx, 140);
+  tft.setTextSize(2);
+  tft.setTextColor(TFT_WHITE, TFT_BLACK);
+  String line = s.total > 0 ? String("All ") + s.total + " steps finished" : String("Finished");
+  tft.drawString(fitText(line, 304), cx, 172);
+  tft.setTextSize(1);
+  tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+  tft.drawString(fitText(s.action, 304), cx, 198);
+  tft.setTextColor(TFT_DARKGREY, TFT_BLACK);
+  tft.drawString("LEFT: back to last step   B: Wi-Fi", cx, 226);
+  tft.setTextDatum(TL_DATUM);
+}
+
 void drawScreen(const ScreenState& s) {
   tft.fillScreen(TFT_BLACK);
 
@@ -467,6 +497,12 @@ void drawScreen(const ScreenState& s) {
   }
 
   tft.setTextDatum(TL_DATUM);
+
+  // Finished the last step: the whole screen is the Done page.
+  if (s.done) {
+    drawDoneScreen(s);
+    return;
+  }
 
   // A message from the hand check or the trainer takes the whole screen until it ends.
   if (s.alert.length() > 0 && s.alertId != 0) {
@@ -636,7 +672,8 @@ void readButtons() {
 bool changed(const ScreenState& a, const ScreenState& b) {
   return a.assigned != b.assigned || a.online != b.online || a.step != b.step || a.total != b.total ||
          a.trainee != b.trainee || a.action != b.action || a.description != b.description ||
-         a.alertId != b.alertId || a.alert != b.alert || a.rehearsal != b.rehearsal;
+         a.alertId != b.alertId || a.alert != b.alert || a.rehearsal != b.rehearsal ||
+         a.done != b.done;
 }
 
 void setup() {
@@ -736,8 +773,12 @@ void loop() {
       next.online = false;
     }
 
+    bool becameDone = ok && next.assigned && next.done && !(hasShown && shown.done);
     if (ok && next.assigned && hasShown && shown.assigned && next.step != shown.step) {
       tone(WIO_BUZZER, 1000, 120);  // a short beep when the trainer moves the step
+    }
+    if (becameDone) {
+      tone(WIO_BUZZER, 1320, 180);  // a short higher beep on the Done page
     }
     bool newAlert = ok && next.assigned && next.alertId != 0 && next.alert.length() > 0 &&
                     next.alertId != lastBeepedAlert;
@@ -752,7 +793,9 @@ void loop() {
         beepFor(next.alertLevel);
       }
       if (ok) {
-        if (shown.assigned) {
+        if (shown.assigned && shown.done) {
+          Serial.printf("[step] %s | DONE | %s\n", shown.action.c_str(), shown.trainee.c_str());
+        } else if (shown.assigned) {
           Serial.printf("[step] %s | Step %d / %d | %s: %s\n", shown.action.c_str(),
                         shown.step, shown.total, shown.trainee.c_str(), shown.description.c_str());
         } else {

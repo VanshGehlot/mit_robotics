@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MueKru: steps and recordings</title>
+<link rel="stylesheet" href="/static/fonts.css">
+<link rel="stylesheet" href="/static/devices.css">
+</head>
+<body>
+  <header class="bar">
+    <a class="brand" href="/"><b>MueKru</b> <span lang="th">มือครู</span></a>
+    <span class="local"><i id="track-dot"></i><span id="track-note">Steps and recordings</span></span>
+    <nav class="bar-actions">
+      <a class="pill ghost" href="/devices">Room devices</a>
+      <a class="pill ghost" id="g-detail" href="/lesson/trainees">Trainee detail</a>
+      <a class="pill ghost" href="/accounts">Trainee sessions</a>
+      <a class="pill ghost" href="/lesson">Open the demo</a>
+    </nav>
+  </header>
+
+  <main id="main">
+    <p class="err" id="err" role="alert"></p>
+    <section id="grid-main">
+      <p class="kicker" id="g-session"></p>
+      <h1 class="page-title" id="g-title">Steps &amp; recordings</h1>
+      <p class="lede" id="g-note">Every step of the lesson beside its clip from the teacher's recording. Click a step to move the trainee to it.</p>
+      <div class="step-grid" id="step-grid"></div>
+    </section>
+  </main>
+<script src="/static/lesson_trainee.js"></script>
+</body>
+</html>

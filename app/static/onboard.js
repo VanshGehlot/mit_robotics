@@ -444,9 +444,9 @@
   const STEPS = [
     { n: 1, name: "Video", done: (r) => !!(r.ready && r.ready.clip) && !!(r.title || "").trim() },
     { n: 2, name: "Consent", done: (r) => !!(r.consent_confirmed && r.checks && r.checks.owned && r.checks.no_private) },
-    { n: 3, name: "Hands", done: (r) => !!(r.ready && r.ready.hands) },
+    { n: 3, name: "Hands", done: (r) => !!(r.ready && r.ready.clip) },
     { n: 4, name: "Languages", done: (r) => !!(r.ready && r.ready.languages) },
-    { n: 5, name: "Transcribe", done: (r) => !!(r.ready && r.ready.steps && r.ready.steps_total > 0) },
+    { n: 5, name: "Transcribe", done: (r) => !!(r.ready && r.ready.clip) },
     { n: 6, name: "Check", done: (r) => !!(r.ready && r.ready.steps && r.ready.steps_total > 0 && r.ready.approved === r.ready.steps_total) },
     { n: 7, name: "Review", done: (r) => !!((r.ready || {}).can_activate || r.active) },
     { n: 8, name: "Ready", done: (r) => !!r.active },
@@ -1115,8 +1115,8 @@
 
   // ---------------------------------------------------------------- 3 hands
   function viewHands(card, rec) {
-    card.append(h("h2", { text: "Hands" }),
-      h("p", { class: "lede", text: "MueKru finds his two hands in every frame, so the lesson and the robot side can follow them." }));
+    card.append(h("h2", { text: "Hands (optional)" }),
+      h("p", { class: "lede", text: "Hand tracking adds the hand preview and motion matching. You can skip it and continue; the lesson can still be published." }));
     const btn = h("button", { class: `btn big${rec.hands ? " ghost" : ""}`, type: "button", id: "btn-hands" }, rec.hands ? "Find his hands again" : "Find his hands");
     const prog = progress();
     const err = h("p", { class: "err", id: "hands-err" });
@@ -1240,8 +1240,8 @@
   }
 
   function viewTranscribe(card, rec) {
-    card.append(h("h2", { text: "AI transcription" }),
-      h("p", { class: "lede", text: "The AI watches his video and writes down each step he does, with its start and end time, in English and the languages picked on step 4. A person checks every step on step 6." }));
+    card.append(h("h2", { text: "Optional AI transcription" }),
+      h("p", { class: "lede", text: "You can draft steps from the video here, or skip this and write the steps yourself on the next screen. A person checks every step before the lesson is ready." }));
     const dtext = h("p", { id: "draft-text" });
     const dwhy = h("p", { class: "why", id: "draft-why" });
     const agree = h("input", { type: "checkbox", id: "draft-agree" });
@@ -1499,7 +1499,7 @@
     const second = ((info.chosen || info.lesson || []).find((c) => c !== "en")) || "th";
     const L = ((info.rows || []).find((x) => x.code === second)) || { code: "th", name: "Thai", tag: "th" };
     card.append(h("h2", { text: "Check the steps" }),
-      h("p", { class: "lede", text: "A person checks every step: the times, the English and the translation. Fix what is wrong, then approve each one." }));
+      h("p", { class: "lede", text: "A person checks every step: the times, the English and the translation. Fix what is wrong, then approve each one. You can type custom times even if the clip preview is not ready." }));
 
     // Left: his video, the step timeline and how many are approved (stays in view).
     // Right: the steps to check, each with one Approve switch.
@@ -1509,7 +1509,8 @@
     const apText = h("span", { class: "ap-text", id: "approved-line" });
     const apBar = h("i");
     const left = h("div", { class: "ck-left" });
-    if (rec.clip_url) { pl = player(rec.clip_url); left.append(pl.wrap, tl); }
+    const playableUrl = rec.clip_url || rec.source_url;
+    if (playableUrl) { pl = player(playableUrl); left.append(pl.wrap, tl); }
     left.append(h("div", { class: "ap" }, apText, h("div", { class: "bar-track" }, apBar)));
     const rows = h("div", { class: "srows", id: "srows" });
     const addBtn = h("button", { class: "btn ghost", type: "button", id: "btn-add-step" }, "Add step");
@@ -1523,8 +1524,8 @@
         h("div", { class: "editor-foot" }, addBtn, saveBtn, discardBtn, dirtyEl, ssaved)),
       serr, rows);
     card.append(h("div", { class: "check-split" }, left, right));
-    if (!rec.clip_url) { addBtn.disabled = true; }
-    const dur = rec.clip_duration_s || 0;
+    const dur = rec.clip_duration_s || (rec.upload && rec.upload.duration_s) || 0;
+    if (!dur) addBtn.disabled = true;
 
     if (S.openFor !== rec.id) { S.openFor = rec.id; S.openStep = 0; }
     if (S.stepsFor !== rec.id || !S.stepsDirty) {
@@ -1659,7 +1660,7 @@
     function renderRows() {
       rows.textContent = "";
       if (S.openStep >= S.stepsDraft.length) S.openStep = Math.max(0, S.stepsDraft.length - 1);
-      if (!S.stepsDraft.length) rows.append(h("p", { class: "why", text: "No steps yet. Transcribe them on step 5, or add them one by one." }));
+      if (!S.stepsDraft.length) rows.append(h("p", { class: "why", text: "No steps yet. Add them here one by one, or go back to step 5 to draft them with AI." }));
       S.stepsDraft.forEach((s, i) => rows.append(stepRow(s, i)));
       markDirty();
     }
@@ -1727,7 +1728,7 @@
           S.stepsBase = base; // the saved version moved on; keep the edits on screen
           markDirty();
         }
-        addBtn.disabled = !r.clip_url;
+        addBtn.disabled = !(r.clip_duration_s || (r.upload && r.upload.duration_s));
       },
       beforeLeave() { return S.stepsDirty ? saveSteps() : true; },
     };
