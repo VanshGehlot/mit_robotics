@@ -84,6 +84,16 @@ _live = {}            # trainee id -> Live
 _requests = {}        # trainee id -> {"kind", "at"}  (the Wio's buttons)
 _profiles = {}        # (rid, version) -> [per step facts about the teacher's hands]
 _mem = threading.RLock()   # guards the dicts above; never held while calling into the app
+_wake = threading.Condition()   # wakes Wios waiting in a long poll when their screen changes
+_wake_seq = 0
+
+
+def notify_change() -> None:
+    """Wake every Wio that is waiting for its next screen. Cheap; safe to call from any thread."""
+    global _wake_seq
+    with _wake:
+        _wake_seq += 1
+        _wake.notify_all()
 
 
 def init(server_module) -> None:
@@ -703,6 +713,7 @@ class Live:
         self.alert = {"id": self.alert_n, "text": ascii_line(text, 60), "level": level, "code": code,
                       "source": source, "until": time.time() + seconds}
         self.events.appendleft({"at": S.now_iso(), "text": self.alert["text"], "source": source, "level": level})
+        notify_change()
 
     def current_alert(self):
         a = self.alert
@@ -1119,12 +1130,8 @@ def act_heartbeat(handler, body: dict) -> dict:
     return {"ok": True}
 
 
-def act_wio_poll(handler, query: dict) -> dict:
-    device_id = clean_id(first(query, "id"))
-    fw = number_or_none(first(query, "fw")) or 1
-    register(device_id, "wio", handler, name=first(query, "name"),
-             rssi=number_or_none(first(query, "rssi")), uptime=number_or_none(first(query, "uptime")), fw=fw)
-    button = first(query, "btn")
+def _wio_out(device_id: str, fw: int, button=None) -> dict:
+    """The Wio's screen state right now; also records a button press. Never waits."""
     with S.LOCK:
         d = load()
         trainee_id = next((tid for tid, row in d["assignments"].items()
@@ -1139,12 +1146,16 @@ def act_wio_poll(handler, query: dict) -> dict:
         has_camera = bool((d["assignments"].get(trainee_id) or {}).get("camera"))
     lesson, total, idx = bits["lesson"], bits["total"], bits["idx"]
     live = live_for(trainee_id)
+    pressed = False
     with _mem:
         if button in ("help", "done"):
+            pressed = True
             _requests[trainee_id] = {"kind": button, "at": S.now_iso()}
             text = "Trainee asks for help" if button == "help" else "Trainee says: done, please check"
             live.events.appendleft({"at": S.now_iso(), "text": text, "source": "wio", "level": 1})
         a = live.current_alert()
+    if pressed:
+        notify_change()   # the trainer's page shows the request at once
     if has_camera:
         TRACKER.ensure()
     description = ascii_line(lesson["steps"][idx]["description"]) if total else ""
@@ -1166,6 +1177,46 @@ def act_wio_poll(handler, query: dict) -> dict:
     if a and fw < 2:  # the first firmware knows no alerts: put the line where the step text is
         out["description"] = ascii_line("! " + a["text"])
     return out
+
+
+def _screen_sig(out: dict) -> str:
+    return json.dumps(out, sort_keys=True, ensure_ascii=False)
+
+
+def act_wio_poll(handler, query: dict) -> dict:
+    device_id = clean_id(first(query, "id"))
+    fw = number_or_none(first(query, "fw")) or 1
+    name = first(query, "name")
+    rssi = number_or_none(first(query, "rssi"))
+    uptime = number_or_none(first(query, "uptime"))
+    register(device_id, "wio", handler, name=name, rssi=rssi, uptime=uptime, fw=fw)
+    button = first(query, "btn")
+    wait_s = number_or_none(first(query, "wait")) or 0.0
+    wait_s = max(0.0, min(20.0, wait_s)) if fw >= 3 and not button else 0.0
+    out = _wio_out(device_id, fw, button)
+    if wait_s <= 0:
+        return out
+
+    # Firmware 3 keeps one poll open: it comes back the moment the step, lesson, alert
+    # or assignment changes (notify_change), or after wait_s when nothing did. While
+    # waiting the device is still here, so its last_seen is refreshed like a heartbeat.
+    sig = _screen_sig(out)
+    deadline = time.monotonic() + wait_s
+    touch_every = max(0.1, min(2.0, ttl() / 2.0))
+    touched = time.monotonic()
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return _wio_out(device_id, fw)
+        with _wake:
+            _wake.wait(min(0.2, remaining))
+        now = time.monotonic()
+        if now - touched >= touch_every:
+            register(device_id, "wio", handler, name=name, rssi=rssi, uptime=uptime, fw=fw)
+            touched = now
+        fresh = _wio_out(device_id, fw)
+        if _screen_sig(fresh) != sig:
+            return fresh
 
 
 def poll_wio(device_id, name=None, rssi=None, uptime=None, ip=None) -> dict:
@@ -1207,6 +1258,7 @@ def act_assign(handler, body: dict) -> dict:
         row = d["assignments"].setdefault(trainee_id, {"camera": None, "wio": None})
         row[kind] = device_id
         save(d)
+    notify_change()
     return overview()
 
 
@@ -1223,6 +1275,7 @@ def act_unassign(handler, body: dict) -> dict:
         if row and row.get(kind):
             row[kind] = None
             save(d)
+    notify_change()
     return overview()
 
 
@@ -1254,6 +1307,7 @@ def act_step(handler, body: dict) -> dict:
         save(d)
     with _mem:
         _requests.pop(trainee_id, None)  # the trainer has looked
+    notify_change()
     return overview()
 
 
@@ -1285,6 +1339,7 @@ def act_lesson(handler, body: dict) -> dict:
             session["recording_ids"] = seen
             session["recording_id"] = seen[0]
             accounts.save(acc)
+    notify_change()
     return overview()
 
 
@@ -1311,6 +1366,7 @@ def act_trainee_lesson(handler, body: dict) -> dict:
             rid = rids[max(0, min(len(rids) - 1, rids.index(bits["rid"]) + delta))]
         progress_of(d, trainee_id)["lesson"] = rid
         save(d)
+    notify_change()
     return trainee_view(trainee_id)
 
 

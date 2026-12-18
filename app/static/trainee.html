@@ -32,7 +32,11 @@
         <p class="locked" id="locked" hidden></p>
         <h1 class="desc" id="desc"></h1>
         <p class="desc-th" id="desc-th" lang="th"></p>
-        <p class="hint">Your trainer moves you to the next step.</p>
+        <div class="step-nav" id="step-nav" hidden>
+          <button type="button" class="nav-btn" id="step-back">← Previous step</button>
+          <button type="button" class="nav-btn next" id="step-next">Next step →</button>
+        </div>
+        <p class="nav-err" id="nav-err" role="alert" hidden></p>
       </div>
     </section>
   </main>
