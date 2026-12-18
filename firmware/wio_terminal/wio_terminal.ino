@@ -28,11 +28,12 @@
 #include "secrets.h"
 
 const char* DEVICE_ID = "wio-1";
-const int FIRMWARE = 2;
+const int FIRMWARE = 3;
 
 const unsigned long POLL_INTERVAL_MS = 700;
 const unsigned long POLL_CONNECT_TIMEOUT_MS = 200;
-const unsigned long HTTP_TIMEOUT_MS = 3000;
+const unsigned long POLL_WAIT_SECONDS = 15;   // firmware 3: the server holds the poll this long
+const unsigned long HTTP_TIMEOUT_MS = 20000;  // longer than POLL_WAIT_SECONDS; the screen changes at once
 const unsigned long WIFI_CONNECT_TIMEOUT_MS = 20000;
 const unsigned long WIFI_RETRY_INTERVAL_MS = 10000;
 
@@ -328,7 +329,8 @@ void startPoll() {
   }
 
   String path = String("/api/device/wio/poll?id=") + DEVICE_ID + "&fw=" + String(FIRMWARE) +
-                "&rssi=" + String(WiFi.RSSI()) + "&uptime=" + String(millis() / 1000);
+                "&rssi=" + String(WiFi.RSSI()) + "&uptime=" + String(millis() / 1000) +
+                "&wait=" + String(POLL_WAIT_SECONDS);
   if (pollSendingButton) {
     path += String("&btn=") + pendingButton;
   }
@@ -549,6 +551,17 @@ void beepFor(int level) {
   noTone(WIO_BUZZER);
 }
 
+// A button press must not wait for a held poll to time out: drop it and send
+// the request in a fresh poll that carries the button.
+void sendButtonNow() {
+  if (pollInProgress) {
+    pollClient.stop();
+    pollInProgress = false;
+    pollResultReady = false;
+  }
+  lastPoll = 0;
+}
+
 // A/B/C actions depend on the visible screen. A press is kept until the next
 // poll takes a help/done request to the trainer.
 void readButtons() {
@@ -579,11 +592,13 @@ void readButtons() {
       Serial.println("[button] A: done, please check");
       pendingButton = "done";
       tone(WIO_BUZZER, 1200, 60);
+      sendButtonNow();
     }
     if (c && !keyCWasDown) {
       Serial.println("[button] C: I need help");
       pendingButton = "help";
       tone(WIO_BUZZER, 700, 60);
+      sendButtonNow();
     }
   }
   keyAWasDown = a;
